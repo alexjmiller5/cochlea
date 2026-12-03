@@ -2,7 +2,8 @@ import importlib.util
 import plistlib
 import tempfile
 import unittest
-from datetime import datetime, timedelta
+import zipfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -180,6 +181,64 @@ class SigningTests(unittest.TestCase):
 
 
 class ExtensionTests(unittest.TestCase):
+    def test_verified_expiry_is_the_earliest_profile_or_signing_certificate(self):
+        m = load()
+        bundle = 'com.example.App'
+        dates = [datetime(year, 2, 13, 23, 38, 11, tzinfo=timezone.utc) for year in (2031, 2032, 2033)]
+        with tempfile.TemporaryDirectory() as tmp:
+            ipa = Path(tmp) / 'App.ipa'
+            with zipfile.ZipFile(ipa, 'w') as archive:
+                archive.writestr('Payload/App.app/PlugIns/Activity.appex/Info.plist', b'fixture')
+
+            for certificate, main, extension in (dates, dates[1:] + dates[:1], dates[2:] + dates[:2]):
+                with self.subTest(certificate=certificate, main=main, extension=extension):
+                    def command(*args, **kwargs):
+                        if args[0] == 'ditto':
+                            with zipfile.ZipFile(args[-2]) as archive:
+                                archive.extractall(args[-1])
+                            return b''
+                        self.assertEqual(args[:2], ('openssl', 'x509'))
+                        return certificate.strftime('notAfter=%b %d %H:%M:%S %Y GMT\n').encode()
+
+                    with patch.object(m, 'run', side_effect=command), \
+                         patch.object(m, 'extract_certificate', return_value=b'signed-cert'), \
+                         patch.object(m, 'verify_app', side_effect=[main, extension]) as verify:
+                        expiry = m.verify_ipa(ipa, bundle, 'TESTTEAM', 'synthetic-device')
+                    self.assertEqual(expiry, dates[0])
+                    self.assertEqual([call.args[1] for call in verify.call_args_list], [bundle, bundle + '.activity'])
+                    self.assertTrue(all(call.args[4] == 'synthetic-device' for call in verify.call_args_list))
+
+    def test_retained_publication_uses_the_exact_verified_snapshot(self):
+        m = load()
+        expiry = datetime(2031, 2, 13, 23, 38, 11, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as tmp:
+            ipa = Path(tmp) / 'App.ipa'
+            ipa.write_bytes(b'original')
+            seen = []
+
+            def verify(snapshot, bundle, team, device):
+                self.assertEqual(snapshot.read_bytes(), b'original')
+                self.assertEqual((bundle, team, device), ('com.example.App', 'TESTTEAM', 'synthetic-device'))
+                ipa.write_bytes(b'replaced')
+                seen.append(snapshot)
+                return expiry
+
+            def command(*args):
+                self.assertEqual(args[:3], ('ota-install', '--retain-until', expiry.isoformat()))
+                self.assertEqual(Path(args[3]), seen[0])
+                self.assertEqual(Path(args[3]).read_bytes(), b'original')
+                return b'published\n'
+
+            with patch.object(m, 'verify_ipa', side_effect=verify), patch.object(m, 'run', side_effect=command) as publish:
+                m.publish_retained(ipa, 'com.example.App', 'TESTTEAM', 'synthetic-device')
+                publish.assert_called_once()
+            self.assertFalse(seen[0].exists())
+
+            with patch.object(m, 'verify_ipa', side_effect=ValueError), patch.object(m, 'run') as publish:
+                with self.assertRaises(ValueError):
+                    m.publish_retained(ipa, 'com.example.App', 'TESTTEAM', 'synthetic-device')
+                publish.assert_not_called()
+
     def test_pair_requires_same_team_certificate_and_shared_device(self):
         m = load()
         app, extension = profile(), profile()

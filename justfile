@@ -26,6 +26,10 @@ ota ipa="build/Cochlea.ipa":
     python3 scripts/sign-ios.py --verify-ipa "{{ipa}}"
     python3 scripts/ota-install.py "{{ipa}}"
 
+# Retain an explicitly approved IPA on the host with the managed publisher.
+ota-retain ipa="build/Cochlea.ipa":
+    python3 scripts/sign-ios.py --publish-retained {{quote(ipa)}}
+
 # --- project-specific ---
 mac := "CochleaMac"
 mac_derived := env("MAC_DERIVED_DATA", env("HOME") + "/Library/Developer/Xcode/DerivedData/cochlea-mac")

@@ -50,6 +50,11 @@ The manual iOS workflow stamps the app and activity extension with its GitHub
 Actions run number through `BUILD_NUMBER`. Local archives without that input
 use the project build number.
 
+For an explicitly approved IPA, `just ota-retain` verifies the app and activity
+extension for the configured team and device on a private copy, then sends
+that copy and its earliest signing expiry to the installed `ota-install`
+publisher. `just ota` remains the temporary-listing command.
+
 The shared OTA install publisher embeds one composed phone-and-download SVG
 master and its opaque 180/192/512-pixel home-screen renders. Icon links use
 the configured install base URL; verify routes and install links with

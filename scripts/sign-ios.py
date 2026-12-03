@@ -161,6 +161,7 @@ def verify_app(app, bundle, team, fingerprint, device, expected_uuid=None):
         if (hashlib.sha1(certificate).hexdigest().upper() != fingerprint
                 or certificate not in profile['DeveloperCertificates']):
             raise ValueError('Exported leaf certificate is not the selected profile identity')
+    return profile['ExpirationDate'].replace(tzinfo=timezone.utc)
 
 
 def build_number_settings(environ):
@@ -263,9 +264,20 @@ def verify_ipa(path, bundle, team, device):
             raise ValueError('Expected exactly one activity extension')
         certificate = extract_certificate(apps[0], root / 'leaf')
         fingerprint = hashlib.sha1(certificate).hexdigest().upper()
-        verify_app(apps[0], bundle, team, fingerprint, device)
-        verify_app(extensions[0], bundle + '.activity', team, fingerprint, device)
-    print('Verified app and activity extension signatures, team, profiles and selected device.')
+        app_expiry = verify_app(apps[0], bundle, team, fingerprint, device)
+        extension_expiry = verify_app(extensions[0], bundle + '.activity', team, fingerprint, device)
+        certificate_date = run('openssl', 'x509', '-inform', 'DER', '-in', root / 'leaf0', '-enddate', '-noout',
+                               env={**os.environ, 'LC_ALL': 'C'}).decode().strip()
+        certificate_expiry = datetime.strptime(certificate_date, 'notAfter=%b %d %H:%M:%S %Y GMT')
+        return min(app_expiry, extension_expiry, certificate_expiry.replace(tzinfo=timezone.utc))
+
+
+def publish_retained(path, bundle, team, device):
+    with tempfile.TemporaryDirectory(prefix='ios-retained-') as temporary:
+        snapshot = Path(temporary) / 'Cochlea.ipa'
+        shutil.copyfile(path, snapshot)
+        expiry = verify_ipa(snapshot, bundle, team, device)
+        print(run('ota-install', '--retain-until', expiry.isoformat(), snapshot).decode(), end='')
 
 
 def main():
@@ -273,7 +285,9 @@ def main():
     parser.add_argument('--project')
     parser.add_argument('--scheme')
     parser.add_argument('--output')
-    parser.add_argument('--verify-ipa', type=Path)
+    ipa_mode = parser.add_mutually_exclusive_group()
+    ipa_mode.add_argument('--verify-ipa', type=Path)
+    ipa_mode.add_argument('--publish-retained', type=Path, metavar='APPROVED_IPA')
     parser.add_argument('--bundle', default='com.alexmiller.offline-shazam')
     args = parser.parse_args()
     os.umask(0o077)
@@ -281,6 +295,9 @@ def main():
     try:
         if args.verify_ipa:
             verify_ipa(args.verify_ipa, args.bundle, os.environ['IOS_TEAM_ID'], os.environ['IOS_DEVICE_ID'])
+            print('Verified app and activity extension signatures, team, profiles and selected device.')
+        elif args.publish_retained:
+            publish_retained(args.publish_retained, args.bundle, os.environ['IOS_TEAM_ID'], os.environ['IOS_DEVICE_ID'])
         else:
             if not all((args.project, args.scheme, args.output)):
                 parser.error('--project, --scheme and --output are required for signing')
