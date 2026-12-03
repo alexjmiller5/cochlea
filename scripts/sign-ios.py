@@ -163,7 +163,17 @@ def verify_app(app, bundle, team, fingerprint, device, expected_uuid=None):
             raise ValueError('Exported leaf certificate is not the selected profile identity')
 
 
+def build_number_settings(environ):
+    number = environ.get('BUILD_NUMBER')
+    if number is None:
+        return []
+    if not re.fullmatch(r'[1-9][0-9]*', number):
+        raise ValueError('BUILD_NUMBER must be a positive integer')
+    return [f'CURRENT_PROJECT_VERSION={number}']
+
+
 def build(project, scheme, output):
+    version_settings = build_number_settings(os.environ)
     p12 = base64.b64decode(os.environ['IOS_CERTIFICATE_P12_BASE64'], validate=True)
     password = os.environ['IOS_CERTIFICATE_PASSWORD']
     profile_bytes = base64.b64decode(os.environ['IOS_PROFILE_BASE64'], validate=True)
@@ -200,7 +210,8 @@ def build(project, scheme, output):
             run(*base, '-destination', 'generic/platform=iOS', '-archivePath', archive,
                 '-derivedDataPath', root / 'DerivedData', 'CODE_SIGN_STYLE=Manual',
                 f'DEVELOPMENT_TEAM={team}', f'CODE_SIGN_IDENTITY={fingerprint}', f'IOS_APP_PROFILE={uuid}', f'IOS_ACTIVITY_PROFILE={extension_uuid}',
-                f'OTHER_CODE_SIGN_FLAGS=--keychain {shlex.quote(str(keychain))}', 'archive', env=env)
+                f'OTHER_CODE_SIGN_FLAGS=--keychain {shlex.quote(str(keychain))}',
+                *version_settings, 'archive', env=env)
             export_options = root / 'ExportOptions.plist'
             export_options.write_bytes(plistlib.dumps({
                 'method': 'release-testing', 'signingStyle': 'manual', 'teamID': team,

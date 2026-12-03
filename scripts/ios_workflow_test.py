@@ -17,7 +17,9 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(set(triggers), {'workflow_dispatch'})
         self.assertTrue(triggers['workflow_dispatch']['inputs']['artifact_recipient']['required'])
         self.assertEqual(workflow['permissions'], {'contents': 'read'})
-        steps = workflow['jobs']['signed-ipa']['steps']
+        job = workflow['jobs']['signed-ipa']
+        self.assertEqual(job['env']['BUILD_NUMBER'], '${{ github.run_number }}')
+        steps = job['steps']
         uploads = [s for s in steps if s.get('uses', '').startswith('actions/upload-artifact@')]
         self.assertEqual(len(uploads), 1)
         self.assertEqual(uploads[0]['with']['path'], '${{ runner.temp }}/ios-output/Cochlea.ipa.age')

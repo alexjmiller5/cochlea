@@ -16,6 +16,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 30
     env:
+      BUILD_NUMBER: ${{ github.run_number }}
       ARTIFACT_RECIPIENT: ${{ inputs.artifact_recipient }}
       PYTHONDONTWRITEBYTECODE: '1'
     steps:

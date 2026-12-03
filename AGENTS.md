@@ -46,6 +46,10 @@ Migration receipts and runtime data never belong in source.
 
 ## Install page icons
 
+The manual iOS workflow stamps the app and activity extension with its GitHub
+Actions run number through `BUILD_NUMBER`. Local archives without that input
+use the project build number.
+
 The shared OTA install publisher embeds one composed phone-and-download SVG
 master and its opaque 180/192/512-pixel home-screen renders. Icon links use
 the configured install base URL; verify routes and install links with

@@ -26,6 +26,15 @@ def profile():
 
 
 class SigningTests(unittest.TestCase):
+
+    def test_ci_run_number_becomes_the_build_number(self):
+        m = load()
+        self.assertEqual(m.build_number_settings({'BUILD_NUMBER': '42'}), ['CURRENT_PROJECT_VERSION=42'])
+        self.assertEqual(m.build_number_settings({}), [])
+        for value in ('', '0', '042', '-1', '1.2', 'x', '４２'):
+            with self.assertRaises(ValueError):
+                m.build_number_settings({'BUILD_NUMBER': value})
+
     def test_ad_hoc_profile_matches_bundle_and_selected_device(self):
         m = load()
         self.assertEqual(m.validate_profile(profile(), 'com.example.App', 'synthetic-device'),
@@ -227,7 +236,8 @@ class ExtensionTests(unittest.TestCase):
                     with zipfile.ZipFile(args[-2]) as ipa:
                         ipa.extractall(args[-1])
                 return b''
-            env = {'IOS_CERTIFICATE_P12_BASE64': base64.b64encode(b'p12').decode(),
+            env = {'IOS_DEVICE_ID': 'synthetic-device', 'BUILD_NUMBER': '42',
+                   'IOS_CERTIFICATE_P12_BASE64': base64.b64encode(b'p12').decode(),
                    'IOS_CERTIFICATE_PASSWORD': 'fixture-password',
                    'IOS_PROFILE_BASE64': base64.b64encode(b'app-profile').decode(),
                    'IOS_ACTIVITY_PROFILE_BASE64': base64.b64encode(b'extension-profile').decode()}
@@ -238,6 +248,7 @@ class ExtensionTests(unittest.TestCase):
             self.assertEqual(options['provisioningProfiles'],
                              {'com.example.App': 'fixture-profile', 'com.example.App.activity': 'extension-profile'})
             archive = next(c for c in calls if 'archive' in c)
+            self.assertIn('CURRENT_PROJECT_VERSION=42', archive)
             self.assertIn('IOS_APP_PROFILE=fixture-profile', archive)
             self.assertIn('IOS_ACTIVITY_PROFILE=extension-profile', archive)
             self.assertEqual([c.args[1] for c in verify.call_args_list],
