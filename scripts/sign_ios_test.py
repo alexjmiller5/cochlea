@@ -164,8 +164,18 @@ class SigningTests(unittest.TestCase):
         if sys.platform != 'darwin':
             self.skipTest('Requires the system codesign tool')
         m = load()
-        with tempfile.TemporaryDirectory() as root:
-            certificate = m.extract_certificate(Path('/usr/bin/true'), Path(root) / 'leaf')
+        run = m.run
+        xcodebuild = Path(run('xcrun', '--find', 'xcodebuild').decode().strip())
+
+        def command(*args):
+            if args[0] == 'openssl':
+                self.assertEqual(args[-3:], ('-checkend', '0', '-noout'))
+                # Verify the extracted DER without depending on the runner's signing date.
+                return run(*args[:-3], '-noout')
+            return run(*args)
+
+        with tempfile.TemporaryDirectory() as root, patch.object(m, 'run', side_effect=command):
+            certificate = m.extract_certificate(xcodebuild, Path(root) / 'leaf')
             self.assertGreater(len(certificate), 100)
 
 
