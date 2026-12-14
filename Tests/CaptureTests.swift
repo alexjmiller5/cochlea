@@ -337,6 +337,17 @@ final class CaptureTests: XCTestCase {
         XCTAssertEqual(try CaptureStore(directory: directory).records().first { $0.id == record.id }?.state, .delivered)
     }
 
+    func testUploadRetryCanAcknowledgeAnAlreadyDeliveredAlternateRecording() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try CaptureStore(directory: directory)
+        let record = try store.capture(signature: makeSignature())
+        try store.matched(record, metadata: MatchMetadata(title: "Example Song", artist: "Example Artist", isrc: "XX0000000001"))
+        try store.deliveryFinished(record, status: 202, data: view(record, status: "added", isrc: "XX0000000002"))
+        XCTAssertEqual(record.state, .delivered)
+        XCTAssertEqual(record.metadata?.isrc, "XX0000000001")
+    }
+
     func testStatusCheckShowsNotOnSpotifyAndRecoversAMissingOrRejectedCapture() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

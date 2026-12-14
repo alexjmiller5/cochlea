@@ -211,16 +211,10 @@ final class CaptureStore {
             let status: String?
             let task_id: String?
         }
-        struct OutcomeReceipt: Decodable {
-            let spotify_outcome: String?
-        }
         let receipt = try? JSONDecoder().decode(Receipt.self, from: data)
-        // Decode the additive field separately: malformed optional data must not
-        // invalidate the service's established successful acknowledgement.
-        let outcomeValue = try? JSONDecoder().decode(OutcomeReceipt.self, from: data).spotify_outcome
         let trustedReceipt = ((200..<300).contains(status) || (400..<600).contains(status)) &&
             status != 401 && status != 403 && receipt?.capture_id == record.id
-        let outcome = trustedReceipt ? outcomeValue.flatMap(SpotifyOutcome.init(rawValue:)) : nil
+        let outcome = trustedReceipt ? Self.spotifyOutcome(from: data) : nil
         // Explicit unknown means the service crossed its durable attempt marker.
         // Neither that fact nor an acknowledged addition can later be downgraded.
         if record.spotifyOutcome != .added {
@@ -231,7 +225,8 @@ final class CaptureStore {
             }
         }
         if (200..<300).contains(status), receipt?.ok == true,
-           receipt?.capture_id == record.id, let isrc = receipt?.isrc, Self.confirms(isrc, record) {
+           receipt?.capture_id == record.id, let isrc = receipt?.isrc,
+           Self.confirms(isrc, record, alternateAdded: receipt?.status == "added" && outcome == .added) {
             markDelivered(record)
         } else if status == 202, receipt?.ok == true, receipt?.capture_id == record.id, receipt?.status == "queued" {
             // Stored by Music Sync: the upload is done and its own queue reaches Spotify.
@@ -282,9 +277,21 @@ final class CaptureStore {
         return format.date(from: value) ?? ISO8601DateFormatter().date(from: value)
     }
 
-    private static func confirms(_ isrc: String, _ record: CaptureRecord) -> Bool {
-        !isrc.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-            (record.isrc == nil || record.isrc == isrc.replacingOccurrences(of: "-", with: "").uppercased())
+    private static func spotifyOutcome(from data: Data) -> SpotifyOutcome? {
+        struct OutcomeReceipt: Decodable {
+            let spotify_outcome: String?
+        }
+        // Decode separately so malformed optional data cannot invalidate a legacy acknowledgement.
+        let outcome = try? JSONDecoder().decode(OutcomeReceipt.self, from: data).spotify_outcome
+        return outcome.flatMap(SpotifyOutcome.init(rawValue:))
+    }
+
+    private static func confirms(_ isrc: String, _ record: CaptureRecord, alternateAdded: Bool) -> Bool {
+        guard !isrc.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        let normalized = isrc.replacingOccurrences(of: "-", with: "").uppercased()
+        if record.isrc == nil || record.isrc == normalized { return true }
+        // A final receipt for this capture can confirm a Music Sync resolution with a different recording ID.
+        return alternateAdded && normalized.wholeMatch(of: #/[A-Z]{2}[A-Z0-9]{3}[0-9]{7}/#) != nil
     }
 
     private func markDelivered(_ record: CaptureRecord) {
@@ -329,7 +336,8 @@ final class CaptureStore {
             record.nextAttemptAt = nil
             record.lastError = "Connection needs attention in Settings."
         } else if let view, view.capture_id == record.id, view.status == "added",
-                  let isrc = view.isrc, Self.confirms(isrc, record) {
+                  let isrc = view.isrc,
+                  Self.confirms(isrc, record, alternateAdded: Self.spotifyOutcome(from: data) == .added) {
             markDelivered(record)
         } else if let view, view.capture_id == record.id, view.status == "not_added",
                   view.reason == "unavailable", view.retry_at == nil,

@@ -245,6 +245,45 @@ final class DeliveryTests: XCTestCase {
         XCTAssertEqual(acceptedWhileChecked, [true, true], "No row spins after the upload")
     }
 
+    func testConfirmedAlternateRecordingClearsAnOldRetryOnRefresh() async throws {
+        let fixture = try DeliveryFixture()
+        defer { fixture.cleanUp() }
+        let record = fixture.record
+        let id = record.id.uuidString.lowercased()
+        let originalISRC = "XX0000000001"
+        try fixture.store.matched(record, metadata: MatchMetadata(title: "Example Song", artist: "Example Artist", isrc: originalISRC))
+        let old = Date(timeIntervalSince1970: 0)
+        let queued = Data(#"{"ok":true,"capture_id":"\#(id)","status":"queued"}"#.utf8)
+        let noMatch = Data(#"{"capture_id":"\#(id)","status":"not_added","reason":"no_match","retry_at":"1970-01-02T00:00:00Z"}"#.utf8)
+        try fixture.store.deliveryFinished(record, status: 202, data: queued, now: old)
+        try fixture.store.statusChecked(record, status: 200, data: noMatch, now: old)
+        XCTAssertNotNil(record.lastError)
+
+        var checks = 0
+        CaptureHTTPStub.response = { request in
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertEqual(request.url?.lastPathComponent, id)
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer test-token")
+            checks += 1
+            let outcome = checks == 1 ? "unknown" : "added"
+            let added = Data(#"{"capture_id":"\#(id)","status":"added","isrc":"XX0000000002","spotify_outcome":"\#(outcome)"}"#.utf8)
+            return (200, [:], added)
+        }
+
+        try await fixture.service.enqueue()
+        XCTAssertEqual(record.state, .accepted, "An alternate recording needs explicit Spotify confirmation")
+        XCTAssertNotNil(record.lastError)
+        record.nextAttemptAt = .distantPast
+        try fixture.store.save()
+        try await fixture.service.enqueue()
+        XCTAssertEqual(record.deliveryLabel(isUploading: false, isOnline: true, connectionIssue: nil), "Added to Spotify")
+        XCTAssertNil(record.lastError)
+        XCTAssertNil(record.nextAttemptAt)
+        XCTAssertEqual(record.metadata?.isrc, originalISRC)
+        try await fixture.service.connectionChanged()
+        XCTAssertEqual(checks, 2, "A delivered capture stops polling")
+    }
+
     func testTerminalUnavailableStatusIsNotPolledAgainOnConnectionRefresh() async throws {
         let fixture = try DeliveryFixture()
         defer { fixture.cleanUp() }
