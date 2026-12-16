@@ -19,7 +19,9 @@ Shazam provides recognition. No Mac or replacement recognition provider is requi
 
 ## One-tap capture during playback
 
-On iOS 18 or later, install Cochlea first. Open the signed **Capture with Cochlea** file in Shortcuts, tap Add Shortcut and assign that shortcut to your usual trigger. Keep the original Capture song action for microphone-only use. The standalone Control Center widget does not run this workflow.
+On iOS 18 or later, use **Capture song** directly from Shortcuts or Cochlea's Control Center control. When other audio is playing, the action asks ShazamKit to listen through the microphone for up to 15 seconds. It needs audible sound and a network connection. It cannot read another app's audio stream directly. A match saves song details only, without a clip or offline retry. With no other audio playing, or when capturing inside the app, the usual recording and offline signature path applies.
+
+For the optional system recognition workflow, open the signed **Capture with Cochlea** file in Shortcuts, tap Add Shortcut and assign that shortcut to your trigger.
 
 The shortcut opts into a fallback result from Capture song. If the audio engine refuses to start while other audio is playing, Shortcuts runs Apple’s Recognize Music and passes the song title, artist, Apple Music ID and Shazam URL to **Save Shazam match**. Cochlea saves the match locally and uses its existing Music Sync queue. This path has no audio clip or offline signature. Apple may ask for permission on first use. Cancellation, denied permission, and recordings without a match do not start the fallback.
 

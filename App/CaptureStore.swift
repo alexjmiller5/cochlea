@@ -162,9 +162,9 @@ final class CaptureStore {
         catch { context.rollback(); throw error }
     }
 
-    func importMatch(_ metadata: MatchMetadata) throws -> CaptureRecord {
+    func importMatch(_ metadata: MatchMetadata, heardAt: Date? = nil) throws -> CaptureRecord {
         let record = CaptureRecord()
-        record.heardAt = record.createdAt
+        record.heardAt = heardAt ?? record.createdAt
         try matched(record, metadata: metadata)
         return record
     }

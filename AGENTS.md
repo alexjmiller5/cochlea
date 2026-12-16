@@ -14,6 +14,7 @@ Device signing and installation use caller-supplied `IOS_TEAM_ID`, `IOS_PROFILE`
 
 ## Queue invariants
 
+- Standalone iOS 18+ Capture song checks for other audio inside the Live Activity. During playback use SHManagedSession directly and save only a match with the original start time. No clip or offline retry is promised on this path. Keep in-app recording and the opt-in signed workflow separate.
 - The signed iPhone workflow in `scripts/Cochlea.cherri` uses `scripts/build_shortcut.py` for native App Intent descriptors and signing. Keep the opt-in `COCHLEA_USE_SHAZAM` result synchronized with CaptureSongIntent. Only an engine start refusal during other playback may select Recognize Music. SaveShazamMatchIntent inserts an already matched record with no recording or signature and uses the normal Music Sync queue. Cancellation must never trigger fallback.
 - Start a new capture promptly; backlog work must not delay recording.
 - Feed microphone audio to native ShazamKit streaming recognition while generating the offline signature from the same audio. Stop early on a match; retain useful audio if recognition fails or connectivity drops.

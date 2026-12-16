@@ -5,6 +5,64 @@ import ShazamKit
 
 @MainActor
 final class ShortcutFallbackTests: XCTestCase {
+    func testStandalonePlaybackUsesManagedSessionInsideActivity() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try CaptureStore(directory: directory)
+        let service = DeliveryService(store: store, uploadDirectory: directory.appendingPathComponent("uploads"),
+            connection: { nil }, sessionConfiguration: .ephemeral)
+        defer { service.session.finishTasksAndInvalidate() }
+        var active = false
+        var updates = 0
+        let activity = RecordingActivity(resultDuration: .zero) { _, _ in
+            active = true
+            return .init(update: { outcome in
+                XCTAssertEqual(outcome, .recognized(title: "Song", artist: "Artist"))
+                updates += 1
+            }, end: { active = false })
+        }
+        var calls = 0
+        let controller = CaptureController(store: store, delivery: service, recordAudio: {
+            throw PlaybackStartFailure()
+        }, recognize: { _ in XCTFail("Already matched"); return nil }, recordingActivity: activity)
+        controller.otherAudioPlaying = { true }
+        controller.managedMatch = {
+            XCTAssertTrue(active)
+            calls += 1
+            return MatchMetadata(title: "Song", artist: "Artist")
+        }
+        let action = CaptureSongIntent()
+        let result = try await action.captureValue(controller)
+        XCTAssertEqual(result, "Song by Artist")
+        XCTAssertFalse(active)
+        XCTAssertEqual(updates, 1)
+        let row = try XCTUnwrap(store.records().first)
+        XCTAssertEqual(row.state, .matched)
+        XCTAssertNil(store.recording(for: row))
+        XCTAssertThrowsError(try store.signature(for: row))
+        action.allowShazamFallback = true
+        let signal = try await action.captureValue(controller)
+        XCTAssertEqual(signal, "COCHLEA_USE_SHAZAM")
+        action.allowShazamFallback = false
+        controller.otherAudioPlaying = { false }
+        do { _ = try await action.captureValue(controller); XCTFail() } catch is PlaybackStartFailure {}
+        controller.otherAudioPlaying = { true }
+        do { _ = try await controller.capture(); XCTFail() } catch is PlaybackStartFailure {}
+        XCTAssertEqual(calls, 1)
+        controller.managedMatch = { throw CaptureError.microphoneDenied }
+        do { _ = try await action.captureValue(controller); XCTFail() } catch CaptureError.microphoneDenied {}
+        XCTAssertFalse(active)
+        controller.managedMatch = { [weak controller] in
+            controller?.cancelCapture()
+            return MatchMetadata(title: "Canceled", artist: "Artist")
+        }
+        let canceled = try await action.captureValue(controller)
+        XCTAssertEqual(canceled, "Capture canceled")
+        XCTAssertFalse(active)
+        XCTAssertEqual(updates, 1)
+        XCTAssertEqual(try store.records().count, 1)
+    }
+
     func testRejectedEngineStartOnlyBranchesDuringPlayback() async throws {
         let refused = NSError(domain: "com.apple.coreaudio.avfaudio", code: 2003329396)
         XCTAssertThrowsError(try AudioRecorder.startEngine(otherAudio: true) { throw refused }) {

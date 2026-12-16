@@ -1,5 +1,6 @@
 import AVFoundation
 import ShazamKit
+import OSLog
 
 struct PlaybackStartFailure: LocalizedError {
     var errorDescription: String? { "Could not start recording during playback." }
@@ -108,6 +109,48 @@ final class AudioRecorder {
     private var requestingCapture = false
 
     #if os(iOS)
+    static var otherAudioPlaying: Bool { AVAudioSession.sharedInstance().isOtherAudioPlaying }
+
+    private struct NoPlaybackMatch: LocalizedError {
+        var errorDescription: String? { "No song identified during playback. Nothing was saved." }
+    }
+
+    static func managedMatch() async throws -> MatchMetadata {
+        let allowed = await withCheckedContinuation { continuation in
+            AVAudioApplication.requestRecordPermission { continuation.resume(returning: $0) }
+        }
+        guard allowed else { throw CaptureError.microphoneDenied }
+        try Task.checkCancellation()
+        let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "cochlea", category: "recognition")
+        let session = SHManagedSession()
+        let deadline = Task {
+            do { try await Task.sleep(for: .seconds(15)) } catch { return }
+            logger.notice("Managed playback capture timed out")
+            session.cancel()
+        }
+        defer {
+            deadline.cancel()
+            session.cancel()
+        }
+        logger.notice("Managed playback capture started")
+        let result = await withTaskCancellationHandler {
+            await session.result()
+        } onCancel: { session.cancel() }
+        try Task.checkCancellation()
+        switch result {
+        case .match(let match):
+            guard let metadata = match.mediaItems.first.flatMap(MatchMetadata.init) else { throw NoPlaybackMatch() }
+            logger.notice("Managed playback capture matched")
+            return metadata
+        case .noMatch:
+            logger.notice("Managed playback capture found no match")
+            throw NoPlaybackMatch()
+        case .error(let error, _):
+            RecognitionDiagnostics.log(error)
+            throw error
+        }
+    }
+
     // The engine returns a generic error for this audio-control refusal. Restrict
     // fallback to StartIO during existing playback, never a later recording error.
     static func startEngine(otherAudio: Bool, start: () throws -> Void) throws {

@@ -37,13 +37,17 @@ struct CaptureSongIntent: CaptureSongIntentKind {
     @MainActor
     func captureValue(_ controller: CaptureController) async throws -> String {
         var requiresLiveActivity = false
+        var managedPlayback = false
         #if os(iOS)
-        if #available(iOS 18, *) { requiresLiveActivity = true }
+        if #available(iOS 18, *) {
+            requiresLiveActivity = true
+            managedPlayback = !allowShazamFallback
+        }
         else { try await requestToContinueInForeground() }
         #endif
         let record: CaptureRecord
         do {
-            record = try await controller.capture(requiresLiveActivity: requiresLiveActivity)
+            record = try await controller.capture(requiresLiveActivity: requiresLiveActivity, managedPlayback: managedPlayback)
         } catch is PlaybackStartFailure {
             try Task.checkCancellation()
             #if os(iOS)
