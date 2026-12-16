@@ -1,7 +1,7 @@
 { lib, stdenvNoCC, fetchurl, unzip
-, version ? "0.8.0"
+, version ? "0.9.0"
 , url ? "https://github.com/alexjmiller5/cochlea/releases/download/v${version}/Cochlea-v${version}.zip"
-, hash ? "sha256-jvViPDdzr2004GwlqePaRftcaaIdMxmx7w+BowcPldE="
+, hash ? "sha256-HOVpCHQjisxQde3E6h1fej41yKpKfGk1PbBrZkt1Mws="
 }:
 stdenvNoCC.mkDerivation {
   pname = "cochlea";
