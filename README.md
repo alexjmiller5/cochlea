@@ -26,6 +26,8 @@ For automatic routing, open the signed **Capture Song** file in Shortcuts, tap A
 - **Check playback and connectivity** checks for other audio and a usable network path before starting a microphone session. If both are present, Apple’s **Recognize Music** runs first. On a match, **Save Shazam match** stores the song details in Cochlea and uses its usual Music Sync queue. This branch has no clip or offline retry. The shortcut reads title, artist, Apple Music ID and Shazam URL directly from the match. Apple’s recognition action reports a failed lookup. No microphone retry follows a failed lookup.
 - Otherwise **Capture song** records through the microphone with **Always use microphone recording** enabled. It preserves the recording and offline signature for identification on a later online use. A microphone cannot hear audio routed only to headphones. iOS can refuse background recording, and network availability does not guarantee access to Shazam.
 
+On macOS 14.2 and later the same shortcut checks Core Audio for active output streams. A silent stream can still count as active. On older Macs or when the check is unavailable, Cochlea uses the microphone. The check does not record system audio.
+
 The [iOS Shortcuts repo](https://github.com/alexjmiller5/ios-shortcuts#capture-song) owns the Cherri source, signing instructions and tests. The shortcut needs no service credentials.
 
 ## Develop and install

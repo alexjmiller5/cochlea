@@ -1,4 +1,3 @@
-#if os(iOS)
 import XCTest
 import ShazamKit
 @testable import Cochlea
@@ -12,6 +11,18 @@ final class ShortcutFallbackTests: XCTestCase {
         XCTAssertEqual(CheckPlaybackIntent.route(playing: false, online: false), "record")
     }
 
+    #if os(macOS)
+    func testMacExportsSyncedCaptureActions() throws {
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "extract", withExtension: "actionsdata", subdirectory: "Metadata.appintents"))
+        let metadata = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let actions = try XCTUnwrap(metadata["actions"] as? [String: [String: Any]])
+        for name in ["CheckPlaybackIntent", "SaveShazamMatchIntent", "CaptureSongIntent"] {
+            XCTAssertEqual(actions[name]?["openAppWhenRun"] as? Bool, false, name)
+        }
+        let parameters = try XCTUnwrap(actions["CaptureSongIntent"]?["parameters"] as? [[String: Any]])
+        XCTAssertTrue(parameters.contains { $0["name"] as? String == "recordAudioOnly" })
+    }
+    #else
     func testStandalonePlaybackUsesManagedSessionInsideActivity() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -136,5 +147,5 @@ final class ShortcutFallbackTests: XCTestCase {
         catch {}
         XCTAssertEqual(try store.records().count, 1)
     }
+    #endif
 }
-#endif

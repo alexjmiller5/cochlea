@@ -40,6 +40,9 @@ struct CaptureShortcuts: AppShortcutsProvider {
 
 #if os(iOS)
 import AVFoundation
+#else
+import CoreAudio
+#endif
 import Network
 import OSLog
 
@@ -54,8 +57,12 @@ struct CheckPlaybackIntent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
+        #if os(macOS)
+        let playing = Self.hasActiveOutput()
+        #else
         let audio = AVAudioSession.sharedInstance()
         let playing = audio.isOtherAudioPlaying || audio.secondaryAudioShouldBeSilencedHint
+        #endif
         // The app's cached connectivity defaults to online at cold launch.
         let monitor = NWPathMonitor()
         defer { monitor.cancel() }
@@ -68,6 +75,31 @@ struct CheckPlaybackIntent: AppIntent {
         return .result(value: route)
     }
 }
+
+#if os(macOS)
+extension CheckPlaybackIntent {
+    // Read output activity only. A microphone session alone should never select Shazam.
+    static func hasActiveOutput() -> Bool {
+        guard #available(macOS 14.2, *) else { return false }
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        var list = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyProcessObjectList,
+                                              mScope: kAudioObjectPropertyScopeGlobal,
+                                              mElement: kAudioObjectPropertyElementMain)
+        var bytes: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(system, &list, 0, nil, &bytes) == noErr, bytes > 0 else { return false }
+        var processes = [AudioObjectID](repeating: 0, count: Int(bytes) / MemoryLayout<AudioObjectID>.stride)
+        guard AudioObjectGetPropertyData(system, &list, 0, nil, &bytes, &processes) == noErr else { return false }
+        var output = AudioObjectPropertyAddress(mSelector: kAudioProcessPropertyIsRunningOutput,
+                                                mScope: kAudioObjectPropertyScopeGlobal,
+                                                mElement: kAudioObjectPropertyElementMain)
+        return processes.contains { process in
+            var active: UInt32 = 0
+            var size = UInt32(MemoryLayout.size(ofValue: active))
+            return AudioObjectGetPropertyData(process, &output, 0, nil, &size, &active) == noErr && active != 0
+        }
+    }
+}
+#endif
 
 struct SaveShazamMatchIntent: AppIntent {
     static var title: LocalizedStringResource = "Save Shazam match"
@@ -88,4 +120,3 @@ struct SaveShazamMatchIntent: AppIntent {
         return .result(value: "\(songTitle) by \(artist)")
     }
 }
-#endif

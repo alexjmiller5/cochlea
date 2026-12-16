@@ -17,10 +17,10 @@ struct CaptureSongIntent: CaptureSongIntentKind {
     #if os(iOS)
     @Parameter(title: "Return Shazam fallback signal", default: false)
     var allowShazamFallback: Bool
+    #endif
 
     @Parameter(title: "Always use microphone recording", default: false)
     var recordAudioOnly: Bool
-    #endif
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
