@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from build_shortcut import add_descriptors
+from build_shortcut import prepare_workflow
 
 
 @unittest.skipUnless(shutil.which("cherri"), "requires Cherri")
@@ -17,35 +17,32 @@ class ShortcutTests(unittest.TestCase):
             subprocess.run(["cherri", source, "--skip-sign"], cwd=scratch, check=True)
             unsigned, = Path(scratch).glob("*_unsigned.shortcut")
             workflow = plistlib.loads(unsigned.read_bytes())
-        add_descriptors(workflow)
+        prepare_workflow(workflow)
         actions = workflow["WFWorkflowActions"]
-        stack = []
-        routes = []
-        for action in actions:
-            name = action["WFWorkflowActionIdentifier"].split(".")[-1]
-            params = action.get("WFWorkflowActionParameters", {})
-            if name == "conditional":
-                mode = params["WFControlFlowMode"]
-                if mode == 0:
-                    if not stack:
-                        self.assertEqual(params["WFConditionalActionString"], "system")
-                        self.assertEqual(params["WFCondition"], 4)
-                    else:
-                        self.assertEqual(params["WFCondition"], 100)
-                    stack.append(True)
-                elif mode == 1:
-                    stack[-1] = False
-                else:
-                    stack.pop()
-            elif name.endswith("Intent") or name == "shazamMedia":
-                routes.append((name, tuple(stack)))
-                if name.endswith("Intent"):
-                    self.assertEqual(params["AppIntentDescriptor"]["AppIntentIdentifier"], name)
-                if name == "CaptureSongIntent":
-                    self.assertIs(params["recordAudioOnly"], True)
-                    self.assertFalse(params.get("allowShazamFallback", False))
-        self.assertFalse(stack)
-        self.assertEqual(routes, [
-            ("CheckPlaybackIntent", ()), ("shazamMedia", (True,)),
-            ("SaveShazamMatchIntent", (True, True)), ("CaptureSongIntent", (False,)),
+        self.assertEqual(len(actions), 7)
+        check, branch, shazam, save, otherwise, capture, end = [
+            a["WFWorkflowActionParameters"] for a in actions
+        ]
+        self.assertEqual(branch["WFInput"]["Variable"]["Value"]["OutputUUID"], check["UUID"])
+        self.assertEqual(branch["GroupingIdentifier"], otherwise["GroupingIdentifier"])
+        self.assertEqual(branch["GroupingIdentifier"], end["GroupingIdentifier"])
+        self.assertIs(shazam["WFShazamMediaActionShowWhenRun"], False)
+        for field, name in {"songTitle": "Title", "artist": "Artist",
+                            "appleMusicID": "Apple Music ID", "shazamURL": "Shazam URL"}.items():
+            token, = save[field]["Value"]["attachmentsByRange"].values()
+            self.assertEqual(token["OutputUUID"], shazam["UUID"])
+            self.assertEqual(token["Aggrandizements"], [
+                {"Type": "WFPropertyVariableAggrandizement", "PropertyName": name}
+            ])
+        self.assertEqual([a["WFWorkflowActionIdentifier"].split(".")[-1] for a in actions], [
+            "CheckPlaybackIntent", "conditional", "shazamMedia", "SaveShazamMatchIntent",
+            "conditional", "CaptureSongIntent", "conditional",
         ])
+        self.assertEqual([p["WFControlFlowMode"] for p in (branch, otherwise, end)], [0, 1, 2])
+        self.assertEqual(branch["WFConditionalActionString"], "system")
+        self.assertEqual(branch["WFCondition"], 4)
+        self.assertIs(capture["recordAudioOnly"], True)
+        self.assertFalse(capture.get("allowShazamFallback", False))
+        for p, intent in [(check, "CheckPlaybackIntent"), (save, "SaveShazamMatchIntent"),
+                          (capture, "CaptureSongIntent")]:
+            self.assertEqual(p["AppIntentDescriptor"]["AppIntentIdentifier"], intent)
