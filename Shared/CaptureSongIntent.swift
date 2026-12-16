@@ -21,10 +21,15 @@ struct CaptureSongIntent: CaptureSongIntentKind {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
+        return .result(value: try await captureValue())
+    }
+
+    @MainActor
+    private func captureValue() async throws -> String {
         #if WIDGET_EXTENSION
         throw CaptureLaunchError.requiresAppProcess
         #else
-        return .result(value: try await captureValue(Runtime.controller.get()))
+        return try await captureValue(Runtime.controller.get())
         #endif
     }
 
