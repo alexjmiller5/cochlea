@@ -21,9 +21,10 @@ Shazam provides recognition. No Mac or replacement recognition provider is requi
 
 On iOS 18 or later, use **Capture song** directly from Shortcuts or Cochlea's Control Center control. When other audio is playing, the action asks ShazamKit to listen through the microphone for up to 15 seconds. It needs audible sound and a network connection. It cannot read another app's audio stream directly. A match saves song details only, without a clip or offline retry. With no other audio playing, or when capturing inside the app, the usual recording and offline signature path applies.
 
-For the optional system recognition workflow, open the signed **Capture with Cochlea** file in Shortcuts, tap Add Shortcut and assign that shortcut to your trigger.
+For automatic routing, open the signed **Capture with Cochlea** file in Shortcuts, tap Add Shortcut and assign it to your usual trigger. Choose this shortcut instead of the standalone Capture song control. Allow requested permissions on first use.
 
-The shortcut opts into a fallback result from Capture song. If the audio engine refuses to start while other audio is playing, Shortcuts runs Apple’s Recognize Music and passes the song title, artist, Apple Music ID and Shazam URL to **Save Shazam match**. Cochlea saves the match locally and uses its existing Music Sync queue. This path has no audio clip or offline signature. Apple may ask for permission on first use. Cancellation, denied permission, and recordings without a match do not start the fallback.
+- **Check playback and connectivity** checks for other audio and a usable network path before starting a microphone session. If both are present, Apple’s **Recognize Music** runs first. On a match, **Save Shazam match** stores the song details in Cochlea and uses its usual Music Sync queue. This branch has no clip or offline retry. A failed lookup saves nothing.
+- Otherwise **Capture song** records through the microphone with **Always use microphone recording** enabled. It preserves the recording and offline signature for identification on a later online use. A microphone cannot hear audio routed only to headphones. iOS can refuse background recording, and network availability does not guarantee access to Shazam.
 
 To build the signed shortcut on a Mac with Cherri and Shortcuts, run `python3 scripts/build_shortcut.py`. Import `build/Capture with Cochlea.shortcut` on the phone. No service credentials are embedded.
 

@@ -39,6 +39,36 @@ struct CaptureShortcuts: AppShortcutsProvider {
 }
 
 #if os(iOS)
+import AVFoundation
+import Network
+import OSLog
+
+/// Check before starting an audio-recording intent, which can interrupt the player.
+struct CheckPlaybackIntent: AppIntent {
+    static var title: LocalizedStringResource = "Check playback and connectivity"
+    static var description = IntentDescription("Returns system for online playback and record for microphone capture.")
+    static var openAppWhenRun = false
+
+    static func route(playing: Bool, online: Bool) -> String {
+        playing && online ? "system" : "record"
+    }
+
+    func perform() async throws -> some IntentResult & ReturnsValue<String> {
+        let audio = AVAudioSession.sharedInstance()
+        let playing = audio.isOtherAudioPlaying || audio.secondaryAudioShouldBeSilencedHint
+        // The app's cached connectivity defaults to online at cold launch.
+        let monitor = NWPathMonitor()
+        defer { monitor.cancel() }
+        var paths = monitor.makeAsyncIterator()
+        let online = await paths.next()?.status == .satisfied
+        try Task.checkCancellation()
+        let route = Self.route(playing: playing, online: online)
+        let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "cochlea", category: "recognition")
+        log.notice("Capture route: playback=\(playing, privacy: .public) online=\(online, privacy: .public) route=\(route, privacy: .public)")
+        return .result(value: route)
+    }
+}
+
 struct SaveShazamMatchIntent: AppIntent {
     static var title: LocalizedStringResource = "Save Shazam match"
     static var description = IntentDescription("Save a song identified by Recognize Music and queue it for Music Sync.")

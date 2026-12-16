@@ -2,16 +2,17 @@
 #define color purple
 #define glyph shazam
 #include 'actions/media'
-action 'com.alexmiller.offline-shazam.CaptureSongIntent' tryCochlea(): text {
-    "allowShazamFallback": true
+action 'com.alexmiller.offline-shazam.CheckPlaybackIntent' checkPlayback(): text {}
+action 'com.alexmiller.offline-shazam.CaptureSongIntent' recordWithCochlea(): text {
+    "recordAudioOnly": true
 }
 action 'is.workflow.actions.shazamMedia' recognizePlayback() {
     "WFShazamMediaActionShowWhenRun": false
 }
 action 'com.alexmiller.offline-shazam.SaveShazamMatchIntent' saveMatch(text song: 'songTitle', text performer: 'artist', text musicID: 'appleMusicID', text link: 'shazamURL')
 
-@result = tryCochlea()
-if @result == "COCHLEA_USE_SHAZAM" {
+@result = checkPlayback()
+if @result == "system" {
     @match = recognizePlayback()
     if @match {
         const Song = getShazamDetail(@match, "Title")
@@ -22,4 +23,6 @@ if @result == "COCHLEA_USE_SHAZAM" {
     } else {
         showNotification("No song identified.", "Cochlea")
     }
+} else {
+    recordWithCochlea()
 }

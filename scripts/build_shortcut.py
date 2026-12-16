@@ -11,7 +11,7 @@ def add_descriptors(workflow):
     # require a plain descriptor next to the action's own parameters.
     for action in workflow["WFWorkflowActions"]:
         bundle, _, intent = action["WFWorkflowActionIdentifier"].rpartition(".")
-        if intent in {"CaptureSongIntent", "SaveShazamMatchIntent"}:
+        if intent in {"CheckPlaybackIntent", "CaptureSongIntent", "SaveShazamMatchIntent"}:
             action["WFWorkflowActionParameters"]["AppIntentDescriptor"] = {
                 "BundleIdentifier": bundle, "Name": "Cochlea", "AppIntentIdentifier": intent,
             }

@@ -5,6 +5,13 @@ import ShazamKit
 
 @MainActor
 final class ShortcutFallbackTests: XCTestCase {
+    func testSystemRecognitionRequiresBothPlaybackAndConnectivity() async throws {
+        XCTAssertEqual(CheckPlaybackIntent.route(playing: true, online: true), "system")
+        XCTAssertEqual(CheckPlaybackIntent.route(playing: false, online: true), "record")
+        XCTAssertEqual(CheckPlaybackIntent.route(playing: true, online: false), "record")
+        XCTAssertEqual(CheckPlaybackIntent.route(playing: false, online: false), "record")
+    }
+
     func testStandalonePlaybackUsesManagedSessionInsideActivity() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -40,6 +47,11 @@ final class ShortcutFallbackTests: XCTestCase {
         XCTAssertEqual(row.state, .matched)
         XCTAssertNil(store.recording(for: row))
         XCTAssertThrowsError(try store.signature(for: row))
+        action.recordAudioOnly = true
+        do { _ = try await action.captureValue(controller); XCTFail("Expected normal recorder") }
+        catch is PlaybackStartFailure {}
+        XCTAssertEqual(calls, 1)
+        action.recordAudioOnly = false
         action.allowShazamFallback = true
         let signal = try await action.captureValue(controller)
         XCTAssertEqual(signal, "COCHLEA_USE_SHAZAM")

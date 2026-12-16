@@ -17,6 +17,9 @@ struct CaptureSongIntent: CaptureSongIntentKind {
     #if os(iOS)
     @Parameter(title: "Return Shazam fallback signal", default: false)
     var allowShazamFallback: Bool
+
+    @Parameter(title: "Always use microphone recording", default: false)
+    var recordAudioOnly: Bool
     #endif
 
     @MainActor
@@ -41,7 +44,7 @@ struct CaptureSongIntent: CaptureSongIntentKind {
         #if os(iOS)
         if #available(iOS 18, *) {
             requiresLiveActivity = true
-            managedPlayback = !allowShazamFallback
+            managedPlayback = !recordAudioOnly && !allowShazamFallback
         }
         else { try await requestToContinueInForeground() }
         #endif
@@ -51,7 +54,7 @@ struct CaptureSongIntent: CaptureSongIntentKind {
         } catch is PlaybackStartFailure {
             try Task.checkCancellation()
             #if os(iOS)
-            if allowShazamFallback { return "COCHLEA_USE_SHAZAM" }
+            if allowShazamFallback && !recordAudioOnly { return "COCHLEA_USE_SHAZAM" }
             #endif
             throw PlaybackStartFailure()
         } catch is CancellationError {
