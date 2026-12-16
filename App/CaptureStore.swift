@@ -162,11 +162,19 @@ final class CaptureStore {
         catch { context.rollback(); throw error }
     }
 
+    func importMatch(_ metadata: MatchMetadata) throws -> CaptureRecord {
+        let record = CaptureRecord()
+        record.heardAt = record.createdAt
+        try matched(record, metadata: metadata)
+        return record
+    }
+
     func matched(_ record: CaptureRecord, metadata: MatchMetadata) throws {
         guard !metadata.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               !metadata.artist.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw CocoaError(.coderInvalidValue)
         }
+        if record.modelContext == nil { context.insert(record) }
         record.title = metadata.title
         record.artist = metadata.artist
         record.appleMusicID = metadata.appleMusicID

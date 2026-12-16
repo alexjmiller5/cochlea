@@ -37,3 +37,25 @@ struct CaptureShortcuts: AppShortcutsProvider {
                     shortTitle: "Capture song", systemImageName: "waveform")
     }
 }
+
+#if os(iOS)
+struct SaveShazamMatchIntent: AppIntent {
+    static var title: LocalizedStringResource = "Save Shazam match"
+    static var description = IntentDescription("Save a song identified by Recognize Music and queue it for Music Sync.")
+    static var openAppWhenRun = false
+
+    @Parameter(title: "Song title") var songTitle: String
+    @Parameter(title: "Artist") var artist: String
+    @Parameter(title: "Apple Music ID") var appleMusicID: String?
+    @Parameter(title: "Shazam URL") var shazamURL: String?
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ReturnsValue<String> {
+        let match = MatchMetadata(title: songTitle, artist: artist,
+                                  appleMusicID: appleMusicID?.isEmpty == false ? appleMusicID : nil,
+                                  shazamURL: shazamURL?.isEmpty == false ? shazamURL : nil)
+        _ = try await Runtime.controller.get().importMatch(match)
+        return .result(value: "\(songTitle) by \(artist)")
+    }
+}
+#endif

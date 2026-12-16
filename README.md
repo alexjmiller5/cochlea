@@ -17,6 +17,14 @@ Live recognition receives the same microphone audio used to generate the offline
 
 Shazam provides recognition. No Mac or replacement recognition provider is required. When Shazam supplies an ISRC, Music Sync requires that exact recording on Spotify. Otherwise, it uses conservative title and artist matching. An exact-match miss follows Music Sync's retry decision rather than adding a different recording.
 
+## One-tap capture during playback
+
+On iOS 18 or later, install Cochlea first. Open the signed **Capture with Cochlea** file in Shortcuts, tap Add Shortcut and assign that shortcut to your usual trigger. Keep the original Capture song action for microphone-only use. The standalone Control Center widget does not run this workflow.
+
+The shortcut opts into a fallback result from Capture song. If the audio engine refuses to start while other audio is playing, Shortcuts runs Apple’s Recognize Music and passes the song title, artist, Apple Music ID and Shazam URL to **Save Shazam match**. Cochlea saves the match locally and uses its existing Music Sync queue. This path has no audio clip or offline signature. Apple may ask for permission on first use. Cancellation, denied permission, and recordings without a match do not start the fallback.
+
+To build the signed shortcut on a Mac with Cherri and Shortcuts, run `python3 scripts/build_shortcut.py`. Import `build/Capture with Cochlea.shortcut` on the phone. No service credentials are embedded.
+
 ## Develop and install
 
 Requirements: macOS, Xcode, XcodeGen, just, and an iOS 17+ phone or simulator. Install development tools through your machine's supported package configuration. No third-party Swift packages are required.

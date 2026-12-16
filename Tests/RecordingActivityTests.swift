@@ -123,6 +123,8 @@ final class RecordingActivityTests: XCTestCase {
         let actions = try XCTUnwrap(metadata["actions"] as? [String: [String: Any]])
         let capture = try XCTUnwrap(actions["CaptureSongIntent"])
         XCTAssertEqual(capture["openAppWhenRun"] as? Bool, false)
+        let save = try XCTUnwrap(actions["SaveShazamMatchIntent"])
+        XCTAssertEqual(save["openAppWhenRun"] as? Bool, false)
         let protocols = try XCTUnwrap(capture["systemProtocols"] as? [String])
         XCTAssertTrue(protocols.contains("com.apple.link.systemProtocol.AudioRecording"))
         XCTAssertTrue(protocols.contains("com.apple.link.systemProtocol.SessionStarting"))

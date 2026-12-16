@@ -1,6 +1,10 @@
 import AVFoundation
 import ShazamKit
 
+struct PlaybackStartFailure: LocalizedError {
+    var errorDescription: String? { "Could not start recording during playback." }
+}
+
 struct CapturedAudio {
     let signature: SHSignature
     var metadata: MatchMetadata? = nil
@@ -103,6 +107,18 @@ final class AudioRecorder {
     private var recordingID: UUID?
     private var requestingCapture = false
 
+    #if os(iOS)
+    // The engine returns a generic error for this audio-control refusal. Restrict
+    // fallback to StartIO during existing playback, never a later recording error.
+    static func startEngine(otherAudio: Bool, start: () throws -> Void) throws {
+        do { try start() }
+        catch let error as NSError where otherAudio && error.domain == "com.apple.coreaudio.avfaudio"
+            && error.code == AVAudioSession.ErrorCode.unspecified.rawValue {
+            throw PlaybackStartFailure()
+        }
+    }
+    #endif
+
     func capture() async throws -> CapturedAudio {
         guard !requestingCapture, recordingID == nil else { throw CaptureError.alreadyRecording }
         requestingCapture = true
@@ -114,6 +130,7 @@ final class AudioRecorder {
         try Task.checkCancellation()
         #if os(iOS)
         let audioSession = AVAudioSession.sharedInstance()
+        let otherAudio = audioSession.isOtherAudioPlaying
         defer { try? audioSession.setActive(false, options: .notifyOthersOnDeactivation) }
         try audioSession.setCategory(.playAndRecord, mode: .default, options: [.mixWithOthers, .defaultToSpeaker])
         try audioSession.setActive(true)
@@ -137,7 +154,11 @@ final class AudioRecorder {
             }
             installedTap = true
             engine.prepare()
+            #if os(iOS)
+            try Self.startEngine(otherAudio: otherAudio) { try engine.start() }
+            #else
             try engine.start()
+            #endif
         }, stop: {
             engine.stop()
             if installedTap { input.removeTap(onBus: 0) }

@@ -86,6 +86,7 @@ final class CaptureController {
                 return try await recordAudio()
             } catch {
                 await recordingActivity?.end()
+                if discardRecording { throw CancellationError() }
                 throw error
             }
         }
@@ -110,6 +111,15 @@ final class CaptureController {
             await recordingActivity?.end()
             throw error
         }
+    }
+
+    /// A native Shortcuts match has no recording or pending signature.
+    func importMatch(_ metadata: MatchMetadata) async throws -> CaptureRecord {
+        try Task.checkCancellation()
+        let record = try store.importMatch(metadata)
+        refresh()
+        await resume(preferred: record.id)
+        return record
     }
 
     func importAudio(_ url: URL) async throws -> CaptureRecord {

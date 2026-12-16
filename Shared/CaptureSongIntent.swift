@@ -14,25 +14,37 @@ struct CaptureSongIntent: CaptureSongIntentKind {
     static var description = IntentDescription("Identify music as you listen, or save an offline capture for automatic identification on your next online use.")
     static var openAppWhenRun = false
 
-    @MainActor
-    func perform() async throws -> some IntentResult & ReturnsValue<String> {
-        return .result(value: try await captureValue())
-    }
+    #if os(iOS)
+    @Parameter(title: "Return Shazam fallback signal", default: false)
+    var allowShazamFallback: Bool
+    #endif
 
     @MainActor
-    private func captureValue() async throws -> String {
+    func perform() async throws -> some IntentResult & ReturnsValue<String> {
         #if WIDGET_EXTENSION
         throw CaptureLaunchError.requiresAppProcess
         #else
+        return .result(value: try await captureValue(Runtime.controller.get()))
+        #endif
+    }
+
+    #if !WIDGET_EXTENSION
+    @MainActor
+    func captureValue(_ controller: CaptureController) async throws -> String {
         var requiresLiveActivity = false
         #if os(iOS)
         if #available(iOS 18, *) { requiresLiveActivity = true }
         else { try await requestToContinueInForeground() }
         #endif
-        let controller = try Runtime.controller.get()
         let record: CaptureRecord
         do {
             record = try await controller.capture(requiresLiveActivity: requiresLiveActivity)
+        } catch is PlaybackStartFailure {
+            try Task.checkCancellation()
+            #if os(iOS)
+            if allowShazamFallback { return "COCHLEA_USE_SHAZAM" }
+            #endif
+            throw PlaybackStartFailure()
         } catch is CancellationError {
             return "Capture canceled"
         }
@@ -40,8 +52,8 @@ struct CaptureSongIntent: CaptureSongIntentKind {
         await controller.recordingActivity?.waitUntilDismissed()
         if let title = record.title, let artist = record.artist { return "\(title) by \(artist)" }
         return "Capture saved"
-        #endif
     }
+    #endif
 }
 
 #if os(iOS)
