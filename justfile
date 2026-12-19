@@ -24,7 +24,7 @@ deploy: gen
 # Serve a decrypted IPA after verifying both bundles for IOS_TEAM_ID / IOS_DEVICE_ID.
 ota ipa="build/Cochlea.ipa":
     python3 scripts/sign-ios.py --verify-ipa "{{ipa}}"
-    python3 scripts/ota-install.py "{{ipa}}"
+    "$(command -v ota-install || echo scripts/ota-install.py)" "{{ipa}}"
 
 # Retain an explicitly approved IPA on the host with the managed publisher.
 ota-retain ipa="build/Cochlea.ipa":
