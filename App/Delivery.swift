@@ -118,7 +118,14 @@ final class DeliveryService: NSObject, URLSessionDataDelegate {
                 uploadingIDs.insert(record.id)
                 task.resume()
             }
-            if await checkStatuses(accepted.filter { ($0.nextAttemptAt ?? .distantPast) <= Date() }, configuration) {
+            let due = accepted.filter {
+                let next = $0.nextAttemptAt ?? .distantPast
+                // A given-up capture waiting longer than this build ever asks for was
+                // stamped by 0.10.0's day-long recheck: ask now.
+                return next <= Date() ||
+                    ($0.state == .notAdded && next > Date().addingTimeInterval(CaptureStore.givenUpRecheck))
+            }
+            if await checkStatuses(due, configuration) {
                 await onRecordsChanged?()
             }
             let next = (records.filter { !uploadingIDs.contains($0.id) && $0.metadata != nil } +

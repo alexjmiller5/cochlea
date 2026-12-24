@@ -312,6 +312,25 @@ final class DeliveryTests: XCTestCase {
         XCTAssertEqual(uploads, 0, "An acknowledged terminal capture must not be uploaded again")
     }
 
+    func testAGivenUpCaptureWithAnOlderBuildsDayLongDeadlineShowsItsReplacementOnNextUse() async throws {
+        let fixture = try DeliveryFixture()
+        defer { fixture.cleanUp() }
+        let id = fixture.record.id.uuidString.lowercased()
+        let queued = Data(#"{"ok":true,"capture_id":"\#(id)","status":"queued"}"#.utf8)
+        let unavailable = Data(#"{"capture_id":"\#(id)","status":"not_added","spotify_outcome":"not_added","reason":"unavailable","retry_at":null}"#.utf8)
+        let added = Data(#"{"capture_id":"\#(id)","status":"added","spotify_outcome":"added","isrc":"XX0000000009","retry_at":null,"reason":null,"replacement":{"title":"Other Version","artist":"Other Artist"}}"#.utf8)
+        try fixture.store.deliveryFinished(fixture.record, status: 202, data: queued, now: .distantPast)
+        try fixture.store.statusChecked(fixture.record, status: 200, data: unavailable)
+        // 0.10.0 stored a day-long wait on given-up captures.
+        fixture.record.nextAttemptAt = Date().addingTimeInterval(86400)
+        CaptureHTTPStub.response = { request in (request.httpMethod == "GET" ? 200 : 500, [:], added) }
+        try await fixture.service.enqueue()
+        XCTAssertEqual(fixture.record.state, .delivered)
+        XCTAssertEqual(fixture.record.deliveryLabel(isUploading: false, isOnline: true, connectionIssue: nil),
+                       "Replacement added to Spotify")
+        XCTAssertEqual(fixture.record.replacementTitle, "Other Version")
+    }
+
     func testUploadsGiveUpAfterFiveMinutesSoTheAppDecidesTheRetry() throws {
         let fixture = try DeliveryFixture()
         defer { fixture.cleanUp() }
