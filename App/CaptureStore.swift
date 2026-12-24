@@ -45,6 +45,9 @@ final class CaptureRecord {
     var deliveryStartedAt: Date?
     /// The Soma task Music Sync filed for reconciling a capture Spotify has no exact match for.
     var reconcileTaskID: String?
+    /// The version Music Sync added in place of a recording Spotify does not have.
+    var replacementTitle: String?
+    var replacementArtist: String?
 
     var deliveryStatus: DeliveryStatus? {
         get { deliveryStatusValue.flatMap(DeliveryStatus.init(rawValue:)) }
@@ -235,7 +238,7 @@ final class CaptureStore {
         if (200..<300).contains(status), receipt?.ok == true,
            receipt?.capture_id == record.id, let isrc = receipt?.isrc,
            Self.confirms(isrc, record, alternateAdded: receipt?.status == "added" && outcome == .added) {
-            markDelivered(record)
+            markDelivered(record, data: data)
         } else if status == 202, receipt?.ok == true, receipt?.capture_id == record.id, receipt?.status == "queued" {
             // Stored by Music Sync: the upload is done and its own queue reaches Spotify.
             record.state = .accepted
@@ -302,7 +305,17 @@ final class CaptureStore {
         return alternateAdded && normalized.wholeMatch(of: #/[A-Z]{2}[A-Z0-9]{3}[0-9]{7}/#) != nil
     }
 
-    private func markDelivered(_ record: CaptureRecord) {
+    private func markDelivered(_ record: CaptureRecord, data: Data) {
+        struct Receipt: Decodable {
+            struct Replacement: Decodable { let title: String?; let artist: String? }
+            let replacement: Replacement?
+        }
+        // Decoded on its own: a malformed optional field cannot undo a confirmed addition.
+        if let replacement = (try? JSONDecoder().decode(Receipt.self, from: data))?.replacement,
+           let title = replacement.title, !title.isEmpty {
+            record.replacementTitle = title
+            record.replacementArtist = replacement.artist
+        }
         record.state = .delivered
         record.spotifyOutcome = .added
         record.lastError = nil
@@ -316,7 +329,7 @@ final class CaptureStore {
     /// Music Sync's answer to `GET <endpoint>/<capture_id>` for an accepted capture.
     func statusChecked(_ record: CaptureRecord, status: Int, data: Data, now: Date = Date(),
                        retryDelay: TimeInterval = 30) throws {
-        guard record.state == .accepted else { return }
+        guard record.state == .accepted || record.state == .notAdded else { return }
         struct View: Decodable {
             let capture_id: UUID?
             let status: String?
@@ -332,7 +345,14 @@ final class CaptureStore {
             record.nextAttemptAt = max(now.addingTimeInterval(backoff), serverRetry ?? .distantPast)
             record.failedDeliveries += 1
         }
-        if status == 404 {
+        // Music Sync's `added` is final even while its own catalog work, and so the ISRC, is pending.
+        let added = view?.capture_id == record.id && view?.status == "added" &&
+            (view?.isrc.map { Self.confirms($0, record, alternateAdded: Self.spotifyOutcome(from: data) == .added) }
+                ?? (Self.spotifyOutcome(from: data) == .added))
+        if record.state == .notAdded {
+            // Given up on, but a version picked later still arrives: look once a day.
+            if added { markDelivered(record, data: data) } else { record.nextAttemptAt = now.addingTimeInterval(86400) }
+        } else if status == 404 {
             // Music Sync does not know it: send it again (the capture ID makes that safe).
             record.state = .matched
             record.nextAttemptAt = nil
@@ -343,10 +363,8 @@ final class CaptureStore {
             record.deliveryBlocked = true
             record.nextAttemptAt = nil
             record.lastError = "Connection needs attention in Settings."
-        } else if let view, view.capture_id == record.id, view.status == "added",
-                  let isrc = view.isrc,
-                  Self.confirms(isrc, record, alternateAdded: Self.spotifyOutcome(from: data) == .added) {
-            markDelivered(record)
+        } else if added {
+            markDelivered(record, data: data)
         } else if let view, view.capture_id == record.id, view.status == "not_added",
                   view.reason == "unavailable", view.retry_at == nil,
                   record.spotifyOutcome != .added, record.spotifyOutcome != .unknown {
@@ -354,7 +372,7 @@ final class CaptureStore {
             record.spotifyOutcome = .notAdded
             record.deliveryStatus = nil
             record.reconcileTaskID = view.task_id
-            record.nextAttemptAt = nil
+            record.nextAttemptAt = now.addingTimeInterval(86400)
             record.failedDeliveries = 0
             record.deliveryBlocked = false
             record.deliveryStartedAt = nil
@@ -383,7 +401,7 @@ extension CaptureRecord {
     func deliveryLabel(isUploading: Bool, isOnline: Bool, connectionIssue: String?, now: Date = Date()) -> String {
         switch state {
         case .pending: return "Saved for identification"
-        case .delivered: return "Added to Spotify"
+        case .delivered: return replacementTitle == nil ? "Added to Spotify" : "Replacement added to Spotify"
         case .unmatched: return "Not identified"
         case .notAdded: return "Not available on Spotify"
         case .accepted:

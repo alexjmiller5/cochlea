@@ -76,7 +76,8 @@ final class DeliveryService: NSObject, URLSessionDataDelegate {
             }
             let all = try store.records()
             let records = all.filter { $0.state == .matched }
-            let accepted = all.filter { $0.state == .accepted && !$0.deliveryBlocked }
+            // Given-up captures are asked about once a day: a version picked later still arrives.
+            let accepted = all.filter { ($0.state == .accepted || $0.state == .notAdded) && !$0.deliveryBlocked }
             let started = Dictionary(records.map { ($0.id, $0.deliveryStartedAt) }, uniquingKeysWith: { first, _ in first })
             // URLSession may omit a finished transfer before its completion
             // callback persists the receipt. Keep our IDs until that callback;
@@ -121,7 +122,7 @@ final class DeliveryService: NSObject, URLSessionDataDelegate {
                 await onRecordsChanged?()
             }
             let next = (records.filter { !uploadingIDs.contains($0.id) && $0.metadata != nil } +
-                        accepted.filter { $0.state == .accepted && !$0.deliveryBlocked })
+                        accepted.filter { ($0.state == .accepted || $0.state == .notAdded) && !$0.deliveryBlocked })
                 .compactMap(\.nextAttemptAt).min()
             if let next { scheduleRetry(at: next) }
         } catch {
@@ -210,7 +211,7 @@ final class DeliveryService: NSObject, URLSessionDataDelegate {
                 status = (response as? HTTPURLResponse)?.statusCode ?? 0
                 data = body
             }
-            guard !invalidated, !changingConnection, record.state == .accepted else { continue }
+            guard !invalidated, !changingConnection, record.state == .accepted || record.state == .notAdded else { continue }
             try? store.statusChecked(record, status: status, data: data, retryDelay: retryDelay)
         }
         return true

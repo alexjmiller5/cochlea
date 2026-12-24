@@ -432,7 +432,7 @@ final class CaptureTests: XCTestCase {
         XCTAssertEqual(retained.deliveryLabel(isUploading: false, isOnline: true, connectionIssue: nil, now: now),
                        "Not available on Spotify")
         XCTAssertFalse(retained.awaitsSpotify)
-        XCTAssertNil(retained.nextAttemptAt)
+        XCTAssertEqual(retained.nextAttemptAt, now.addingTimeInterval(86400), "Asked about once a day, in case a version is picked")
         XCTAssertEqual(retained.spotifyOutcome, .notAdded)
         XCTAssertEqual(retained.title, metadata.title)
         XCTAssertEqual(retained.artist, metadata.artist)
@@ -498,14 +498,63 @@ final class CaptureTests: XCTestCase {
         }
     }
 
+    func testAddedIsFinalWhileMusicSyncStillFinishesItsCatalogWork() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try CaptureStore(directory: directory)
+        let record = try store.capture(signature: makeSignature())
+        try store.matched(record, metadata: MatchMetadata(title: "Example Song", artist: "Example Artist", isrc: "XX0000000001"))
+        try store.deliveryFinished(record, status: 202, data: view(record, status: "queued"))
+        let other = try store.capture(signature: makeSignature())
+        try store.statusChecked(record, status: 200, data: view(other, status: "added"))
+        XCTAssertEqual(record.state, .accepted, "Another capture's status proves nothing")
+        try store.statusChecked(record, status: 200, data: view(record, status: "added"))
+        XCTAssertEqual(record.state, .delivered)
+        XCTAssertEqual(record.deliveryLabel(isUploading: false, isOnline: true, connectionIssue: nil), "Added to Spotify")
+        XCTAssertNil(record.replacementTitle)
+    }
+
+    func testAPickedReplacementIsShownEvenAfterTheSearchWasGivenUp() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try CaptureStore(directory: directory)
+        let now = Date(timeIntervalSince1970: 1000)
+        let replacement = ["title": "Example Song (Live)", "artist": "Example Artist"]
+        let record = try store.capture(signature: makeSignature())
+        try store.matched(record, metadata: MatchMetadata(title: "Example Song", artist: "Example Artist", isrc: "XX0000000001"))
+        try store.deliveryFinished(record, status: 202, data: view(record, status: "queued"), now: now)
+        try store.statusChecked(record, status: 200, data: view(record, status: "not_added", reason: "unavailable"), now: now)
+        XCTAssertEqual(record.state, .notAdded)
+        try store.statusChecked(record, status: 200, data: view(record, status: "not_added", reason: "unavailable"),
+                                now: now.addingTimeInterval(86400))
+        XCTAssertEqual(record.state, .notAdded)
+        XCTAssertEqual(record.nextAttemptAt, now.addingTimeInterval(2 * 86400))
+        try store.statusChecked(record, status: 200,
+                                data: view(record, status: "added", isrc: "XX0000000002", replacement: replacement), now: now)
+        let shown = try XCTUnwrap(CaptureStore(directory: directory).records().first { $0.id == record.id })
+        XCTAssertEqual(shown.state, .delivered)
+        XCTAssertEqual(shown.deliveryLabel(isUploading: false, isOnline: true, connectionIssue: nil), "Replacement added to Spotify")
+        XCTAssertEqual(shown.replacementTitle, "Example Song (Live)")
+        XCTAssertEqual(shown.replacementArtist, "Example Artist")
+        XCTAssertEqual(shown.title, "Example Song", "The Shazam result stays")
+        XCTAssertNil(shown.nextAttemptAt)
+
+        let resent = try store.capture(signature: makeSignature())
+        try store.matched(resent, metadata: MatchMetadata(title: "Example Song", artist: "Example Artist"))
+        try store.deliveryFinished(resent, status: 200,
+                                   data: view(resent, status: "added", isrc: "XX0000000002", replacement: replacement))
+        XCTAssertEqual(resent.replacementTitle, "Example Song (Live)")
+    }
+
     private func view(_ record: CaptureRecord, status: String, isrc: String? = nil, reason: String? = nil,
-                      retryAt: String? = nil, taskID: String? = nil) -> Data {
+                      retryAt: String? = nil, taskID: String? = nil, replacement: [String: String]? = nil) -> Data {
         var fields: [String: Any] = [
             "ok": status != "not_added", "capture_id": record.id.uuidString.lowercased(), "status": status,
             "spotify_outcome": status == "added" ? "added" : "not_added", "isrc": isrc ?? NSNull(),
             "title": "Example Song", "artist": "Example Artist", "retry_at": retryAt ?? NSNull(), "reason": reason ?? NSNull(),
         ]
         fields["task_id"] = taskID ?? NSNull()
+        fields["replacement"] = replacement ?? NSNull()
         return try! JSONSerialization.data(withJSONObject: fields)
     }
 

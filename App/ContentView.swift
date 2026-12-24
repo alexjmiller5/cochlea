@@ -157,6 +157,10 @@ private struct CaptureRow: View {
         VStack(alignment: .leading, spacing: 5) {
             Text(record.title ?? "Saved capture").font(.headline)
             if let artist = record.artist { Text(artist).foregroundStyle(.secondary) }
+            if let replacement = record.replacementTitle {
+                Text("Replaced with " + [replacement, record.replacementArtist].compactMap { $0 }.joined(separator: " by "))
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
             // A long status keeps its pill on one line and moves the date below it.
             ViewThatFits(in: .horizontal) {
                 HStack { status; Spacer(); captured }
