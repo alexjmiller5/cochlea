@@ -432,7 +432,7 @@ final class CaptureTests: XCTestCase {
         XCTAssertEqual(retained.deliveryLabel(isUploading: false, isOnline: true, connectionIssue: nil, now: now),
                        "Not available on Spotify")
         XCTAssertFalse(retained.awaitsSpotify)
-        XCTAssertEqual(retained.nextAttemptAt, now.addingTimeInterval(86400), "Asked about once a day, in case a version is picked")
+        XCTAssertEqual(retained.nextAttemptAt, now.addingTimeInterval(60), "Asked about again on later use, in case a version is picked")
         XCTAssertEqual(retained.spotifyOutcome, .notAdded)
         XCTAssertEqual(retained.title, metadata.title)
         XCTAssertEqual(retained.artist, metadata.artist)
@@ -528,7 +528,7 @@ final class CaptureTests: XCTestCase {
         try store.statusChecked(record, status: 200, data: view(record, status: "not_added", reason: "unavailable"),
                                 now: now.addingTimeInterval(86400))
         XCTAssertEqual(record.state, .notAdded)
-        XCTAssertEqual(record.nextAttemptAt, now.addingTimeInterval(2 * 86400))
+        XCTAssertEqual(record.nextAttemptAt, now.addingTimeInterval(86400 + 60))
         try store.statusChecked(record, status: 200,
                                 data: view(record, status: "added", isrc: "XX0000000002", replacement: replacement), now: now)
         let shown = try XCTUnwrap(CaptureStore(directory: directory).records().first { $0.id == record.id })

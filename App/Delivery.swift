@@ -76,7 +76,7 @@ final class DeliveryService: NSObject, URLSessionDataDelegate {
             }
             let all = try store.records()
             let records = all.filter { $0.state == .matched }
-            // Given-up captures are asked about once a day: a version picked later still arrives.
+            // Given-up captures are asked about too: a version picked later still arrives.
             let accepted = all.filter { ($0.state == .accepted || $0.state == .notAdded) && !$0.deliveryBlocked }
             let started = Dictionary(records.map { ($0.id, $0.deliveryStartedAt) }, uniquingKeysWith: { first, _ in first })
             // URLSession may omit a finished transfer before its completion
@@ -122,7 +122,7 @@ final class DeliveryService: NSObject, URLSessionDataDelegate {
                 await onRecordsChanged?()
             }
             let next = (records.filter { !uploadingIDs.contains($0.id) && $0.metadata != nil } +
-                        accepted.filter { ($0.state == .accepted || $0.state == .notAdded) && !$0.deliveryBlocked })
+                        accepted.filter { $0.state == .accepted && !$0.deliveryBlocked })
                 .compactMap(\.nextAttemptAt).min()
             if let next { scheduleRetry(at: next) }
         } catch {

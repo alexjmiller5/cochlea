@@ -326,6 +326,10 @@ final class CaptureStore {
         record.deliveryStartedAt = nil
     }
 
+    /// The least time between status checks of a given-up capture; they ride along with
+    /// other delivery work (opening the app, a new capture) and never set a timer.
+    static let givenUpRecheck: TimeInterval = 60
+
     /// Music Sync's answer to `GET <endpoint>/<capture_id>` for an accepted capture.
     func statusChecked(_ record: CaptureRecord, status: Int, data: Data, now: Date = Date(),
                        retryDelay: TimeInterval = 30) throws {
@@ -350,8 +354,8 @@ final class CaptureStore {
             (view?.isrc.map { Self.confirms($0, record, alternateAdded: Self.spotifyOutcome(from: data) == .added) }
                 ?? (Self.spotifyOutcome(from: data) == .added))
         if record.state == .notAdded {
-            // Given up on, but a version picked later still arrives: look once a day.
-            if added { markDelivered(record, data: data) } else { record.nextAttemptAt = now.addingTimeInterval(86400) }
+            // Given up on, but a version picked later still arrives: ask again on later use.
+            if added { markDelivered(record, data: data) } else { record.nextAttemptAt = now.addingTimeInterval(Self.givenUpRecheck) }
         } else if status == 404 {
             // Music Sync does not know it: send it again (the capture ID makes that safe).
             record.state = .matched
@@ -372,7 +376,7 @@ final class CaptureStore {
             record.spotifyOutcome = .notAdded
             record.deliveryStatus = nil
             record.reconcileTaskID = view.task_id
-            record.nextAttemptAt = now.addingTimeInterval(86400)
+            record.nextAttemptAt = now.addingTimeInterval(Self.givenUpRecheck)
             record.failedDeliveries = 0
             record.deliveryBlocked = false
             record.deliveryStartedAt = nil

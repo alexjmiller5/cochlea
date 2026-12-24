@@ -259,6 +259,9 @@ private struct SettingsView: View {
                     Text("Shazam identifies the music. Music Sync adds it to Spotify.")
                 }
                 .font(.subheadline).foregroundStyle(.secondary)
+                if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+                    Section { LabeledContent("Version", value: version) }
+                }
             }
             .formStyle(.grouped)
             .navigationTitle("Settings").inlineTitle()

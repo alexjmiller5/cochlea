@@ -304,7 +304,7 @@ final class DeliveryTests: XCTestCase {
         try await fixture.service.enqueue()
         XCTAssertEqual(checks, 1)
         XCTAssertFalse(fixture.record.awaitsSpotify)
-        XCTAssertGreaterThan(try XCTUnwrap(fixture.record.nextAttemptAt), Date().addingTimeInterval(86000))
+        XCTAssertGreaterThan(try XCTUnwrap(fixture.record.nextAttemptAt), Date().addingTimeInterval(30))
         XCTAssertEqual(fixture.record.deliveryLabel(isUploading: false, isOnline: true, connectionIssue: nil),
                        "Not available on Spotify")
         try await fixture.service.connectionChanged()
