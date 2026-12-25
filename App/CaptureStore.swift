@@ -48,6 +48,10 @@ final class CaptureRecord {
     /// The version Music Sync added in place of a recording Spotify does not have.
     var replacementTitle: String?
     var replacementArtist: String?
+    /// False on rows added before Music Sync named replacements: they are asked about once more.
+    var replacementChecked: Bool = false
+
+    var awaitsReplacementCheck: Bool { state == .delivered && !replacementChecked }
 
     var deliveryStatus: DeliveryStatus? {
         get { deliveryStatusValue.flatMap(DeliveryStatus.init(rawValue:)) }
@@ -317,6 +321,7 @@ final class CaptureStore {
             record.replacementArtist = replacement.artist
         }
         record.state = .delivered
+        record.replacementChecked = true
         record.spotifyOutcome = .added
         record.lastError = nil
         record.nextAttemptAt = nil
@@ -333,7 +338,7 @@ final class CaptureStore {
     /// Music Sync's answer to `GET <endpoint>/<capture_id>` for an accepted capture.
     func statusChecked(_ record: CaptureRecord, status: Int, data: Data, now: Date = Date(),
                        retryDelay: TimeInterval = 30) throws {
-        guard record.state == .accepted || record.state == .notAdded else { return }
+        guard record.state == .accepted || record.state == .notAdded || record.awaitsReplacementCheck else { return }
         struct View: Decodable {
             let capture_id: UUID?
             let status: String?
@@ -353,7 +358,9 @@ final class CaptureStore {
         let added = view?.capture_id == record.id && view?.status == "added" &&
             (view?.isrc.map { Self.confirms($0, record, alternateAdded: Self.spotifyOutcome(from: data) == .added) }
                 ?? (Self.spotifyOutcome(from: data) == .added))
-        if record.state == .notAdded {
+        if record.state == .delivered {
+            if view?.capture_id == record.id && view?.status == "added" { markDelivered(record, data: data) }
+        } else if record.state == .notAdded {
             // Given up on, but a version picked later still arrives: ask again on later use.
             if added { markDelivered(record, data: data) } else { record.nextAttemptAt = now.addingTimeInterval(Self.givenUpRecheck) }
         } else if status == 404 {

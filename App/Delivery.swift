@@ -125,7 +125,9 @@ final class DeliveryService: NSObject, URLSessionDataDelegate {
                 return next <= Date() ||
                     ($0.state == .notAdded && next > Date().addingTimeInterval(CaptureStore.givenUpRecheck))
             }
-            if await checkStatuses(due, configuration) {
+            // Rows added before Music Sync named replacements, a batch per use.
+            let unnamed = Array(all.filter(\.awaitsReplacementCheck).prefix(Self.statusBatch - min(due.count, Self.statusBatch)))
+            if await checkStatuses(due + unnamed, configuration) {
                 await onRecordsChanged?()
             }
             let next = (records.filter { !uploadingIDs.contains($0.id) && $0.metadata != nil } +
@@ -201,6 +203,8 @@ final class DeliveryService: NSObject, URLSessionDataDelegate {
     }
 
     /// Asks Music Sync what became of accepted captures; true when any changed.
+    static let statusBatch = 60
+
     private func checkStatuses(_ records: [CaptureRecord], _ configuration: DeliveryConfiguration) async -> Bool {
         guard !records.isEmpty else { return false }
         // Its own short-lived session: the background session's delegate tracks uploads by task ID.
@@ -209,7 +213,7 @@ final class DeliveryService: NSObject, URLSessionDataDelegate {
         checkConfiguration.timeoutIntervalForRequest = 15
         let session = URLSession(configuration: checkConfiguration)
         defer { session.finishTasksAndInvalidate() }
-        for record in records.prefix(20) {
+        for record in records.prefix(Self.statusBatch) {
             var request = URLRequest(url: configuration.endpoint.appendingPathComponent(record.id.uuidString.lowercased()))
             request.setValue("Bearer " + configuration.token, forHTTPHeaderField: "Authorization")
             var status = 0
@@ -218,7 +222,8 @@ final class DeliveryService: NSObject, URLSessionDataDelegate {
                 status = (response as? HTTPURLResponse)?.statusCode ?? 0
                 data = body
             }
-            guard !invalidated, !changingConnection, record.state == .accepted || record.state == .notAdded else { continue }
+            guard !invalidated, !changingConnection,
+                  record.state == .accepted || record.state == .notAdded || record.awaitsReplacementCheck else { continue }
             try? store.statusChecked(record, status: status, data: data, retryDelay: retryDelay)
         }
         return true

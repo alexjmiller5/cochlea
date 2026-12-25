@@ -331,6 +331,33 @@ final class DeliveryTests: XCTestCase {
         XCTAssertEqual(fixture.record.replacementTitle, "Other Version")
     }
 
+    func testARowAddedBeforeReplacementsWereNamedAsksOnceAndShowsIt() async throws {
+        let fixture = try DeliveryFixture()
+        defer { fixture.cleanUp() }
+        let id = fixture.record.id.uuidString.lowercased()
+        func added(_ replacement: String) -> Data {
+            Data(#"{"capture_id":"\#(id)","status":"added","spotify_outcome":"added","isrc":"XX0000000009","retry_at":null,"reason":null,"replacement":\#(replacement)}"#.utf8)
+        }
+        try fixture.store.deliveryFinished(
+            fixture.record, status: 202, data: Data(#"{"ok":true,"capture_id":"\#(id)","status":"queued"}"#.utf8), now: .distantPast)
+        try fixture.store.statusChecked(fixture.record, status: 200, data: added("null"))
+        XCTAssertTrue(fixture.record.replacementChecked, "A row this build delivers is never asked about again")
+        // An older build's row.
+        fixture.record.replacementChecked = false
+        var asked = 0
+        CaptureHTTPStub.response = { _ in asked += 1; return (503, [:], Data()) }
+        try await fixture.service.enqueue()
+        XCTAssertEqual(fixture.record.state, .delivered)
+        XCTAssertFalse(fixture.record.replacementChecked, "An unanswered check is asked again")
+        CaptureHTTPStub.response = { _ in asked += 1; return (200, [:], added(#"{"title":"Other Version","artist":"Other Artist"}"#)) }
+        try await fixture.service.enqueue()
+        XCTAssertEqual(fixture.record.deliveryLabel(isUploading: false, isOnline: true, connectionIssue: nil),
+                       "Replacement added to Spotify")
+        XCTAssertEqual(fixture.record.replacementArtist, "Other Artist")
+        try await fixture.service.enqueue()
+        XCTAssertEqual(asked, 2)
+    }
+
     func testUploadsGiveUpAfterFiveMinutesSoTheAppDecidesTheRetry() throws {
         let fixture = try DeliveryFixture()
         defer { fixture.cleanUp() }
