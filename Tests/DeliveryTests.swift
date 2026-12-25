@@ -331,6 +331,22 @@ final class DeliveryTests: XCTestCase {
         XCTAssertEqual(fixture.record.replacementTitle, "Other Version")
     }
 
+    func testACaptureWaitingForMusicSyncsDailySearchShowsAPickOnNextUse() async throws {
+        let fixture = try DeliveryFixture()
+        defer { fixture.cleanUp() }
+        let id = fixture.record.id.uuidString.lowercased()
+        let queued = Data(#"{"ok":true,"capture_id":"\#(id)","status":"queued"}"#.utf8)
+        let added = Data(#"{"capture_id":"\#(id)","status":"added","spotify_outcome":"added","isrc":"XX0000000009","retry_at":null,"reason":null,"replacement":{"title":"Other Version","artist":"Other Artist"}}"#.utf8)
+        try fixture.store.deliveryFinished(fixture.record, status: 202, data: queued, now: .distantPast)
+        // Music Sync said it searches again tomorrow; a version was picked meanwhile.
+        fixture.record.nextAttemptAt = Date().addingTimeInterval(80000)
+        var asked = 0
+        CaptureHTTPStub.response = { request in asked += 1; return (request.httpMethod == "GET" ? 200 : 500, [:], added) }
+        try await fixture.service.enqueue()
+        XCTAssertEqual(fixture.record.replacementTitle, "Other Version")
+        XCTAssertEqual(asked, 1)
+    }
+
     func testARowAddedBeforeReplacementsWereNamedAsksOnceAndShowsIt() async throws {
         let fixture = try DeliveryFixture()
         defer { fixture.cleanUp() }

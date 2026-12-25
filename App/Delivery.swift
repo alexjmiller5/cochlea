@@ -121,9 +121,10 @@ final class DeliveryService: NSObject, URLSessionDataDelegate {
             let due = accepted.filter {
                 let next = $0.nextAttemptAt ?? .distantPast
                 // A given-up capture waiting longer than this build ever asks for was
-                // stamped by 0.10.0's day-long recheck: ask now.
+                // stamped by 0.10.0's day-long recheck: ask now. So is a wait past this
+                // app's longest backoff: Music Sync's own next search, which a pick can beat.
                 return next <= Date() ||
-                    ($0.state == .notAdded && next > Date().addingTimeInterval(CaptureStore.givenUpRecheck))
+                    next > Date().addingTimeInterval($0.state == .notAdded ? CaptureStore.givenUpRecheck : 3600)
             }
             // Rows added before Music Sync named replacements, a batch per use.
             let unnamed = Array(all.filter(\.awaitsReplacementCheck).prefix(Self.statusBatch - min(due.count, Self.statusBatch)))
