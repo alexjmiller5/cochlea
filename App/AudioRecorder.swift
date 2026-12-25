@@ -1,6 +1,9 @@
 import AVFoundation
 import ShazamKit
 import OSLog
+#if os(iOS)
+import UIKit
+#endif
 
 struct PlaybackStartFailure: LocalizedError {
     var errorDescription: String? { "Could not start recording during playback." }
@@ -109,6 +112,7 @@ final class AudioRecorder {
     private var requestingCapture = false
 
     #if os(iOS)
+    private static var starts = 0
     static var otherAudioPlaying: Bool { AVAudioSession.sharedInstance().isOtherAudioPlaying }
 
     private struct NoPlaybackMatch: LocalizedError {
@@ -199,15 +203,14 @@ final class AudioRecorder {
         let otherAudio = audioSession.isOtherAudioPlaying
         defer { try? audioSession.setActive(false, options: .notifyOthersOnDeactivation) }
         #endif
-        let engine = try await Self.retrying { attempt in
+        #if os(iOS)
+        RecognitionDiagnostics.note("starting: earlier starts \(Self.starts), app state \(UIApplication.shared.applicationState.rawValue)")
+        #endif
+        let engine = try await Self.retrying { _ in
             #if os(iOS)
-            // The system refuses mixable recording started in the background, so with
-            // nothing to mix with ask for plain recording first; alternate on a refusal.
-            if otherAudio || attempt % 2 == 1 {
-                try audioSession.setCategory(.playAndRecord, mode: .default, options: [.mixWithOthers, .defaultToSpeaker])
-            } else {
-                try audioSession.setCategory(.record, mode: .default)
-            }
+            // Always mixable: from the background iOS refuses a non-mixable session ('!int'),
+            // and after that refusal it refuses the mixable one too ('!pla') for the process.
+            try audioSession.setCategory(.playAndRecord, mode: .default, options: [.mixWithOthers, .defaultToSpeaker])
             try audioSession.setActive(true)
             #endif
             let engine = AVAudioEngine()
@@ -237,6 +240,10 @@ final class AudioRecorder {
             }
             return engine
         }
+        #if os(iOS)
+        Self.starts += 1
+        RecognitionDiagnostics.note("started")
+        #endif
         defer {
             engine.stop()
             engine.inputNode.removeTap(onBus: 0)
