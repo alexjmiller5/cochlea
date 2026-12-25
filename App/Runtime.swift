@@ -123,6 +123,7 @@ final class AppDelegate: NSObject, UNUserNotificationCenterDelegate {
     private let monitor = NWPathMonitor()
 
     private func start() {
+        _ = RecognitionDiagnostics.launched
         UNUserNotificationCenter.current().delegate = self
         _ = try? Runtime.controller.get().delivery.session
         Runtime.startConnectivityMonitor(monitor)

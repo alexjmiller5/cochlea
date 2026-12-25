@@ -162,6 +162,27 @@ final class AudioRecorder {
     }
     #endif
 
+    /// A background start can be refused for a moment (the Live Activity that permits
+    /// recording is still registering, a stale session): try again before failing the
+    /// run. Playback refusal and cancellation are decisions, never retried.
+    static func retrying<T>(attempts: Int = 6, delay: Duration = .milliseconds(400),
+                            _ start: (Int) throws -> T) async throws -> T {
+        var attempt = 0
+        while true {
+            do {
+                let started = try start(attempt)
+                if attempt > 0 { RecognitionDiagnostics.note("start attempt \(attempt) succeeded") }
+                return started
+            } catch let error where !(error is PlaybackStartFailure) && !(error is CancellationError) {
+                let failure = error as NSError
+                RecognitionDiagnostics.note("start attempt \(attempt) failed: \(failure.domain) \(failure.code)")
+                attempt += 1
+                guard attempt < attempts else { throw error }
+                try await Task.sleep(for: delay)
+            }
+        }
+    }
+
     func capture() async throws -> CapturedAudio {
         guard !requestingCapture, recordingID == nil else { throw CaptureError.alreadyRecording }
         requestingCapture = true
@@ -171,41 +192,56 @@ final class AudioRecorder {
         }
         guard allowed else { throw CaptureError.microphoneDenied }
         try Task.checkCancellation()
+        let stream = StreamingAudio(recordingURL: FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString + ".m4a"))
         #if os(iOS)
         let audioSession = AVAudioSession.sharedInstance()
         let otherAudio = audioSession.isOtherAudioPlaying
         defer { try? audioSession.setActive(false, options: .notifyOthersOnDeactivation) }
-        try audioSession.setCategory(.playAndRecord, mode: .default, options: [.mixWithOthers, .defaultToSpeaker])
-        try audioSession.setActive(true)
         #endif
-        let engine = AVAudioEngine()
-        let input = engine.inputNode
-        let format = input.outputFormat(forBus: 0)
-        guard format.channelCount > 0, format.sampleRate > 0 else { throw CaptureError.microphoneUnavailable }
-        guard [48000, 44100, 32000, 16000].contains(format.sampleRate) else { throw CaptureError.invalidAudio }
-        let stream = StreamingAudio(recordingURL: FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString + ".m4a"))
-        var installedTap = false
-        return try await capture(using: stream, start: {
-            guard let id = self.recordingID else { throw CaptureError.recordingInterrupted }
+        let engine = try await Self.retrying { attempt in
+            #if os(iOS)
+            // The system refuses mixable recording started in the background, so with
+            // nothing to mix with ask for plain recording first; alternate on a refusal.
+            if otherAudio || attempt % 2 == 1 {
+                try audioSession.setCategory(.playAndRecord, mode: .default, options: [.mixWithOthers, .defaultToSpeaker])
+            } else {
+                try audioSession.setCategory(.record, mode: .default)
+            }
+            try audioSession.setActive(true)
+            #endif
+            let engine = AVAudioEngine()
+            let input = engine.inputNode
+            let format = input.outputFormat(forBus: 0)
+            guard format.channelCount > 0, format.sampleRate > 0 else { throw CaptureError.microphoneUnavailable }
+            guard [48000, 44100, 32000, 16000].contains(format.sampleRate) else { throw CaptureError.invalidAudio }
             input.installTap(onBus: 0, bufferSize: 4096, format: format) { buffer, time in
                 do { try stream.append(buffer, at: time) }
                 catch {
                     RecognitionDiagnostics.log(error)
-                    Task { @MainActor in self.finish(id: id, stream: stream, error: error) }
+                    Task { @MainActor in
+                        if let id = self.recordingID { self.finish(id: id, stream: stream, error: error) }
+                    }
                 }
             }
-            installedTap = true
             engine.prepare()
-            #if os(iOS)
-            try Self.startEngine(otherAudio: otherAudio) { try engine.start() }
-            #else
-            try engine.start()
-            #endif
-        }, stop: {
+            do {
+                #if os(iOS)
+                try Self.startEngine(otherAudio: otherAudio) { try engine.start() }
+                #else
+                try engine.start()
+                #endif
+            } catch {
+                input.removeTap(onBus: 0)
+                throw error
+            }
+            return engine
+        }
+        defer {
             engine.stop()
-            if installedTap { input.removeTap(onBus: 0) }
-        })
+            engine.inputNode.removeTap(onBus: 0)
+        }
+        return try await capture(using: stream, start: {}, stop: {})
     }
 
     func capture(using stream: StreamingAudio, start: () throws -> Void,

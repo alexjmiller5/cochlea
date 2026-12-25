@@ -97,6 +97,25 @@ extension MatchMetadata {
 enum RecognitionDiagnostics {
     private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "cochlea", category: "recognition")
 
+    /// Start refusals only happen on a phone, where the system log is out of reach: the
+    /// last ones stay in a file a paired Mac can copy out of the app container.
+    static let launched = Date()
+    #if os(iOS)
+    static let file: URL? = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+        .appendingPathComponent("capture-start.log")
+    #else
+    static let file: URL? = nil
+    #endif
+
+    static func note(_ text: String, to file: URL? = file) {
+        logger.notice("\(text, privacy: .public)")
+        guard let file else { return }
+        var log = (try? Data(contentsOf: file)) ?? Data()
+        if log.count > 32_768 { log = Data(log.suffix(16_384)) }
+        log.append(Data("\(Date().ISO8601Format()) up=\(Int(Date().timeIntervalSince(launched)))s \(text)\n".utf8))
+        try? log.write(to: file, options: .atomic)
+    }
+
     static func log(_ error: Error) {
         let error = error as NSError
         logger.error("Recognition failed: \(error.domain, privacy: .public) code \(error.code)")

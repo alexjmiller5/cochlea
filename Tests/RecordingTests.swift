@@ -123,6 +123,51 @@ final class RecordingTests: XCTestCase {
         XCTAssertTrue(stopped)
     }
 
+    func testRefusedStartIsRetriedUntilTheSystemAllowsIt() async throws {
+        var attempts: [Int] = []
+        let started = try await AudioRecorder.retrying(delay: .zero) { attempt -> String in
+            attempts.append(attempt)
+            if attempt < 2 { throw NSError(domain: NSOSStatusErrorDomain, code: 561015905) }
+            return "started"
+        }
+        XCTAssertEqual(started, "started")
+        XCTAssertEqual(attempts, [0, 1, 2])
+    }
+
+    func testStartRetryEndsWithTheLastErrorAndNeverRepeatsADecision() async {
+        var calls = 0
+        do {
+            _ = try await AudioRecorder.retrying(attempts: 3, delay: .zero) { _ -> Int in
+                calls += 1
+                throw NSError(domain: "start", code: calls)
+            }
+            XCTFail("A start that keeps failing must fail")
+        } catch { XCTAssertEqual((error as NSError).code, 3) }
+        XCTAssertEqual(calls, 3)
+        // Playback refusal selects the Shazam branch and cancellation is the user's choice.
+        for decision in [PlaybackStartFailure() as Error, CancellationError()] {
+            calls = 0
+            do { _ = try await AudioRecorder.retrying(delay: .zero) { _ -> Int in calls += 1; throw decision }; XCTFail() }
+            catch {}
+            XCTAssertEqual(calls, 1)
+        }
+    }
+
+    func testStartNotesStayInABoundedFile() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".log")
+        defer { try? FileManager.default.removeItem(at: file) }
+        RecognitionDiagnostics.note("first refusal", to: file)
+        RecognitionDiagnostics.note("then started", to: file)
+        let lines = try String(contentsOf: file, encoding: .utf8).split(separator: "\n")
+        XCTAssertEqual(lines.count, 2)
+        XCTAssertTrue(lines[0].hasSuffix("first refusal"))
+        XCTAssertTrue(lines[1].hasSuffix("then started"))
+        for _ in 0..<600 { RecognitionDiagnostics.note(String(repeating: "x", count: 100), to: file) }
+        let size = try XCTUnwrap(file.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+        XCTAssertLessThan(size, 40_000)
+        XCTAssertTrue(try String(contentsOf: file, encoding: .utf8).hasSuffix("x\n"))
+    }
+
     func testInterruptionWithoutAudioRemainsAnError() async {
         let recorder = AudioRecorder()
         let started = expectation(description: "recording started")
