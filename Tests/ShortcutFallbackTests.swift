@@ -11,6 +11,39 @@ final class ShortcutFallbackTests: XCTestCase {
         XCTAssertEqual(CheckPlaybackIntent.route(playing: false, online: false), "record")
     }
 
+    func testRefusedStartReturnsTheRetrySignalOnlyWhenAsked() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try CaptureStore(directory: directory)
+        let service = DeliveryService(store: store, uploadDirectory: directory.appendingPathComponent("uploads"),
+            connection: { nil }, sessionConfiguration: .ephemeral)
+        defer { service.session.finishTasksAndInvalidate() }
+        var active = false
+        let activity = RecordingActivity(resultDuration: .zero) { _, _ in
+            active = true
+            return .init(update: { _ in }, end: { active = false })
+        }
+        let refusal = NSError(domain: NSOSStatusErrorDomain, code: 560557684)
+        var failure: Error = refusal
+        let controller = CaptureController(store: store, delivery: service, recordAudio: {
+            try await AudioRecorder.refusable { throw failure }
+        }, recognize: { _ in nil }, recordingActivity: activity)
+        let action = CaptureSongIntent()
+        action.recordAudioOnly = true
+        do { _ = try await action.captureValue(controller); XCTFail() }
+        catch let refused as StartRefused { XCTAssertEqual(refused.localizedDescription, refusal.localizedDescription) }
+        action.returnRetrySignal = true
+        let signal = try await action.captureValue(controller)
+        XCTAssertEqual(signal, "COCHLEA_RETRY")
+        XCTAssertFalse(active)
+        for decision in [CaptureError.microphoneDenied, PlaybackStartFailure()] as [Error] {
+            failure = decision
+            do { _ = try await action.captureValue(controller); XCTFail() }
+            catch { XCTAssertFalse(error is StartRefused) }
+        }
+        XCTAssertTrue(try store.records().isEmpty)
+    }
+
     #if os(macOS)
     func testMacExportsSyncedCaptureActions() throws {
         let url = try XCTUnwrap(Bundle.main.url(forResource: "extract", withExtension: "actionsdata", subdirectory: "Metadata.appintents"))

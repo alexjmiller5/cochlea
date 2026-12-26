@@ -22,6 +22,9 @@ struct CaptureSongIntent: CaptureSongIntentKind {
     @Parameter(title: "Always use microphone recording", default: false)
     var recordAudioOnly: Bool
 
+    @Parameter(title: "Return retry signal", default: false)
+    var returnRetrySignal: Bool
+
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
         return .result(value: try await captureValue())
@@ -57,6 +60,12 @@ struct CaptureSongIntent: CaptureSongIntentKind {
             if allowShazamFallback && !recordAudioOnly { return "COCHLEA_USE_SHAZAM" }
             #endif
             throw PlaybackStartFailure()
+        } catch let refused as StartRefused {
+            try Task.checkCancellation()
+            guard returnRetrySignal else { throw refused }
+            // The run that follows a refused one is usually allowed; give the system a moment.
+            try await Task.sleep(for: .seconds(1))
+            return "COCHLEA_RETRY"
         } catch is CancellationError {
             return "Capture canceled"
         }

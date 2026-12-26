@@ -9,6 +9,13 @@ struct PlaybackStartFailure: LocalizedError {
     var errorDescription: String? { "Could not start recording during playback." }
 }
 
+/// iOS would not let this run start the microphone. The next run usually may: the
+/// Capture Song shortcut asks for a signal instead of this error and runs the action again.
+struct StartRefused: LocalizedError {
+    let underlying: Error
+    var errorDescription: String? { underlying.localizedDescription }
+}
+
 struct CapturedAudio {
     let signature: SHSignature
     var metadata: MatchMetadata? = nil
@@ -187,6 +194,14 @@ final class AudioRecorder {
         }
     }
 
+    /// Names a start that stayed refused; decisions and the app's own errors pass through.
+    static func refusable<T>(_ start: () async throws -> T) async throws -> T {
+        do { return try await start() }
+        catch let error where !(error is PlaybackStartFailure) && !(error is CancellationError) && !(error is CaptureError) {
+            throw StartRefused(underlying: error)
+        }
+    }
+
     func capture() async throws -> CapturedAudio {
         guard !requestingCapture, recordingID == nil else { throw CaptureError.alreadyRecording }
         requestingCapture = true
@@ -204,9 +219,9 @@ final class AudioRecorder {
         defer { try? audioSession.setActive(false, options: .notifyOthersOnDeactivation) }
         #endif
         #if os(iOS)
-        RecognitionDiagnostics.note("starting: earlier starts \(Self.starts), app state \(UIApplication.shared.applicationState.rawValue)")
+        RecognitionDiagnostics.note("starting: earlier starts \(Self.starts), app state \(UIApplication.shared.applicationState.rawValue), other audio \(otherAudio)")
         #endif
-        let engine = try await Self.retrying { _ in
+        let engine = try await Self.refusable { try await Self.retrying { _ in
             #if os(iOS)
             // Always mixable: from the background iOS refuses a non-mixable session ('!int'),
             // and after that refusal it refuses the mixable one too ('!pla') for the process.
@@ -239,7 +254,7 @@ final class AudioRecorder {
                 throw error
             }
             return engine
-        }
+        } }
         #if os(iOS)
         Self.starts += 1
         RecognitionDiagnostics.note("started")
